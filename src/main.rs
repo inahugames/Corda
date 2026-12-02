@@ -19,6 +19,7 @@ mod audio_thread;
 mod battery;
 mod battery_ui;
 mod bridge;
+mod capture;
 mod command_recording;
 mod commands;
 mod config;
@@ -47,6 +48,8 @@ mod output;
 mod persistence;
 mod report;
 mod restart;
+mod share;
+mod share_overlay;
 mod shortcuts;
 mod shutdown;
 mod startup;
@@ -222,6 +225,7 @@ fn cli() -> Result<(), String> {
     }
     let path = config::Config::path();
     let cfg = config::Config::load(&path)?;
+    share_overlay::start();
     if command == "gui" || command == "tray" {
         return gui::run(cfg, path, recovery.err(), command == "tray");
     }

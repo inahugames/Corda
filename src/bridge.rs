@@ -708,6 +708,9 @@ fn run_session(
     {
         return Ok(());
     }
+    let share_settings = cfg.share_settings();
+    crate::share::configure(share_settings.clone());
+    let mut share_filter = crate::share::ShareFilter::default();
     let mut guide = InitialGuide {
         ready: false,
         released_at: None,
@@ -1005,6 +1008,12 @@ fn run_session(
                 }
                 if let Some(mut usb) = report.usb_payload() {
                     guide.apply(&mut usb, attached_at.elapsed());
+                    crate::share::filter(
+                        &mut share_filter,
+                        &mut usb,
+                        attached_at.elapsed(),
+                        &share_settings,
+                    );
                     if !session.device.send_raw_report(&usb) {
                         return Err(crate::tr!(bridge_could_not_submit_virtual_device_input).into());
                     }

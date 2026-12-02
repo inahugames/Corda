@@ -125,6 +125,12 @@ pub struct Config {
     pub monitor_sample_hz: u32,
     pub monitor_fps: u32,
     pub monitor_seconds: u32,
+    /// Create opens the capture bar (short press) or takes a screenshot (hold).
+    pub share_enabled: bool,
+    /// Clicking the left half of the touchpad sends Create to the game instead.
+    pub share_touchpad_create: bool,
+    /// Capture folder; empty uses Pictures\OpenDS and Videos\OpenDS.
+    pub share_folder: String,
 }
 
 impl Default for Config {
@@ -170,6 +176,9 @@ impl Default for Config {
             monitor_sample_hz: 100,
             monitor_fps: 60,
             monitor_seconds: 60,
+            share_enabled: true,
+            share_touchpad_create: false,
+            share_folder: String::new(),
         }
     }
 }
@@ -216,6 +225,14 @@ impl Config {
         }
         if ![30, 60, 120, 300, 600, 900].contains(&self.monitor_seconds) {
             self.monitor_seconds = 60;
+        }
+    }
+
+    pub fn share_settings(&self) -> crate::share::Settings {
+        crate::share::Settings {
+            enabled: self.share_enabled,
+            touchpad_create: self.share_touchpad_create,
+            folder: self.share_folder.clone(),
         }
     }
 
@@ -401,6 +418,9 @@ impl Config {
                 "monitor_sample_hz" => number!(monitor_sample_hz),
                 "monitor_fps" => number!(monitor_fps),
                 "monitor_seconds" => number!(monitor_seconds),
+                "share_enabled" => boolean!(share_enabled),
+                "share_touchpad_create" => boolean!(share_touchpad_create),
+                "share_folder" => cfg.share_folder = value.to_owned(),
                 _ => {}
             }
         }
@@ -476,7 +496,10 @@ impl Config {
             hidhide_directory,
             monitor_sample_hz,
             monitor_fps,
-            monitor_seconds
+            monitor_seconds,
+            share_enabled,
+            share_touchpad_create,
+            share_folder
         );
         if [
             &self.device_path,

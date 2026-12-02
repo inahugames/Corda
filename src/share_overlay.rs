@@ -1,0 +1,939 @@
+//! The capture bar shown when Create is pressed, plus the small "saved" notice.
+//!
+//! Runs on its own thread with its own message loop. The window is a
+//! click-through, never-activated, per-pixel-alpha layer that covers the monitor
+//! the game is on, so the game keeps keyboard/mouse focus. It is excluded from
+//! screen capture, so screenshots and clips never contain it.
+use crate::capture::{self, Frame};
+use crate::share::{Event, HUB, WM_SHARE};
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    ptr::{null, null_mut},
+    sync::{atomic::Ordering, Arc, Once},
+    time::{Duration, Instant},
+};
+use winapi::{
+    ctypes::c_void,
+    shared::{
+        dxgiformat::DXGI_FORMAT_B8G8R8A8_UNORM,
+        minwindef::{LPARAM, LRESULT, UINT, WPARAM},
+        windef::{HBITMAP, HDC, HGDIOBJ, HWND, POINT, RECT, SIZE},
+        winerror::SUCCEEDED,
+    },
+    um::{
+        d2d1::*,
+        dcommon::{
+            D2D1_ALPHA_MODE_IGNORE, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
+            DWRITE_MEASURING_MODE_NATURAL,
+        },
+        dwrite::*,
+        libloaderapi::GetModuleHandleW,
+        unknwnbase::IUnknown,
+        wingdi::*,
+        winuser::*,
+    },
+    Interface,
+};
+
+const WM_RESULT: UINT = WM_SHARE + 1;
+const TOAST_TIMER: usize = 0x5A1;
+const TOAST_TIME: Duration = Duration::from_secs(4);
+
+extern "system" {
+    fn SetWindowDisplayAffinity(hwnd: HWND, affinity: u32) -> i32;
+}
+/// Keeps the window out of every screen capture (Windows 10 2004 and later).
+const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Recent,
+    Screenshot,
+    Record,
+}
+const ITEMS: [(Action, &str); 3] = [
+    (Action::Recent, "Recent gameplay"),
+    (Action::Screenshot, "Take screenshot"),
+    (Action::Record, "Start new recording"),
+];
+
+/// Results sent back from worker threads, boxed into `LPARAM`.
+enum Outcome {
+    /// The frame taken when the bar opened. `u64` is the bar's open counter.
+    Frame(u64, Result<Arc<Frame>, String>),
+    Saved(Result<PathBuf, String>),
+}
+
+static START: Once = Once::new();
+
+/// Starts the overlay thread once per process.
+pub fn start() {
+    START.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("share-overlay".into())
+            .spawn(|| unsafe { run() });
+    });
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
+struct Com<T>(*mut T);
+impl<T> Com<T> {
+    fn null() -> Self {
+        Self(null_mut())
+    }
+    fn out(&mut self) -> *mut *mut T {
+        &mut self.0
+    }
+    fn get(&self) -> &T {
+        unsafe { &*self.0 }
+    }
+}
+impl<T> Drop for Com<T> {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                (*(self.0 as *mut IUnknown)).Release();
+            }
+        }
+    }
+}
+fn hr(context: &str, v: i32) -> Result<(), String> {
+    if SUCCEEDED(v) {
+        Ok(())
+    } else {
+        Err(format!("{context} failed: 0x{:08X}", v as u32))
+    }
+}
+fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
+    D2D1_COLOR_F { r, g, b, a }
+}
+fn rect(left: f32, top: f32, right: f32, bottom: f32) -> D2D1_RECT_F {
+    D2D1_RECT_F {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+fn point(x: f32, y: f32) -> D2D1_POINT_2F {
+    D2D1_POINT_2F { x, y }
+}
+
+/// A DIB the size of the monitor with a Direct2D target bound to it.
+struct Surface {
+    factory: Com<ID2D1Factory>,
+    write: Com<IDWriteFactory>,
+    target: Com<ID2D1DCRenderTarget>,
+    brush: Com<ID2D1SolidColorBrush>,
+    dc: HDC,
+    bitmap: HBITMAP,
+    old: HGDIOBJ,
+    width: i32,
+    height: i32,
+    thumbnail: Option<(u64, Com<ID2D1Bitmap>)>,
+}
+impl Drop for Surface {
+    fn drop(&mut self) {
+        self.thumbnail = None;
+        unsafe {
+            SelectObject(self.dc, self.old);
+            DeleteObject(self.bitmap as _);
+            DeleteDC(self.dc);
+        }
+    }
+}
+impl Surface {
+    unsafe fn new(width: i32, height: i32) -> Result<Self, String> {
+        let dc = CreateCompatibleDC(null_mut());
+        if dc.is_null() {
+            return Err("CreateCompatibleDC failed".into());
+        }
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        let mut bits = null_mut();
+        let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if bitmap.is_null() {
+            DeleteDC(dc);
+            return Err("CreateDIBSection failed".into());
+        }
+        let old = SelectObject(dc, bitmap as _);
+        let mut surface = Self {
+            factory: Com::null(),
+            write: Com::null(),
+            target: Com::null(),
+            brush: Com::null(),
+            dc,
+            bitmap,
+            old,
+            width,
+            height,
+            thumbnail: None,
+        };
+        hr(
+            "D2D1CreateFactory",
+            D2D1CreateFactory(
+                D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                &ID2D1Factory::uuidof(),
+                null(),
+                surface.factory.out() as _,
+            ),
+        )?;
+        hr(
+            "DWriteCreateFactory",
+            DWriteCreateFactory(
+                DWRITE_FACTORY_TYPE_SHARED,
+                &IDWriteFactory::uuidof(),
+                surface.write.out() as _,
+            ),
+        )?;
+        let props = D2D1_RENDER_TARGET_PROPERTIES {
+            _type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.,
+            dpiY: 96.,
+            usage: D2D1_RENDER_TARGET_USAGE_NONE,
+            minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+        };
+        hr(
+            "CreateDCRenderTarget",
+            surface
+                .factory
+                .get()
+                .CreateDCRenderTarget(&props, surface.target.out()),
+        )?;
+        let bounds = RECT {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+        };
+        hr("BindDC", surface.target.get().BindDC(dc, &bounds))?;
+        hr(
+            "CreateSolidColorBrush",
+            surface.target.get().CreateSolidColorBrush(
+                &rgba(1., 1., 1., 1.),
+                null(),
+                surface.brush.out(),
+            ),
+        )?;
+        Ok(surface)
+    }
+
+    fn brush(&self, color: D2D1_COLOR_F) -> *mut ID2D1Brush {
+        unsafe { self.brush.get().SetColor(&color) };
+        self.brush.0 as *mut ID2D1Brush
+    }
+
+    unsafe fn text(
+        &self,
+        text: &str,
+        area: D2D1_RECT_F,
+        size: f32,
+        bold: bool,
+        align: DWRITE_TEXT_ALIGNMENT,
+        color: D2D1_COLOR_F,
+    ) {
+        let mut format: Com<IDWriteTextFormat> = Com::null();
+        let family = wide("Segoe UI");
+        let locale = wide("en-us");
+        let weight = if bold {
+            DWRITE_FONT_WEIGHT_SEMI_BOLD
+        } else {
+            DWRITE_FONT_WEIGHT_NORMAL
+        };
+        if self.write.get().CreateTextFormat(
+            family.as_ptr(),
+            null_mut(),
+            weight,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            size,
+            locale.as_ptr(),
+            format.out(),
+        ) < 0
+        {
+            return;
+        }
+        format.get().SetTextAlignment(align);
+        format
+            .get()
+            .SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        format.get().SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let chars: Vec<u16> = text.encode_utf16().collect();
+        self.target.get().DrawText(
+            chars.as_ptr(),
+            chars.len() as u32,
+            format.0,
+            &area,
+            self.brush(color),
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
+    }
+
+    /// Uploads the open-time frame once; later draws reuse the bitmap.
+    unsafe fn thumbnail(&mut self, id: u64, frame: &Frame) -> Option<*mut ID2D1Bitmap> {
+        if self.thumbnail.as_ref().map(|t| t.0) != Some(id) {
+            self.thumbnail = None;
+            let props = D2D1_BITMAP_PROPERTIES {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_IGNORE,
+                },
+                dpiX: 96.,
+                dpiY: 96.,
+            };
+            let mut bitmap: Com<ID2D1Bitmap> = Com::null();
+            let ok = self.target.get().CreateBitmap(
+                D2D1_SIZE_U {
+                    width: frame.width,
+                    height: frame.height,
+                },
+                frame.bgra.as_ptr() as *const c_void,
+                frame.width * 4,
+                &props,
+                bitmap.out(),
+            );
+            if ok < 0 {
+                return None;
+            }
+            self.thumbnail = Some((id, bitmap));
+        }
+        self.thumbnail.as_ref().map(|t| t.1 .0)
+    }
+}
+
+struct Toast {
+    title: String,
+    detail: String,
+    until: Instant,
+}
+
+struct Overlay {
+    hwnd: HWND,
+    surface: Option<Surface>,
+    monitor: RECT,
+    open: bool,
+    /// Increases every time the bar opens; tags the frame grabbed for it.
+    generation: u64,
+    selected: usize,
+    game: isize,
+    frame: Option<Result<Arc<Frame>, String>>,
+    /// The bar was closed with "Take screenshot" before its frame arrived.
+    save_when_ready: bool,
+    toast: Option<Toast>,
+}
+
+thread_local! {
+    static OVERLAY: RefCell<Option<Overlay>> = const { RefCell::new(None) };
+}
+
+fn post_outcome(hwnd: isize, outcome: Outcome) {
+    let raw = Box::into_raw(Box::new(outcome));
+    unsafe {
+        if PostMessageW(hwnd as HWND, WM_RESULT, 0, raw as LPARAM) == 0 {
+            drop(Box::from_raw(raw));
+        }
+    }
+}
+
+fn save_frame(hwnd: isize, game: isize, frame: Arc<Frame>) {
+    std::thread::spawn(move || {
+        let folder = crate::share::settings().folder;
+        let target = capture::target_for(game);
+        let path = capture::output_path(&capture::screenshot_root(&folder), &target, "png");
+        let result = capture::write_png(&frame, &path).map(|_| path);
+        post_outcome(hwnd, Outcome::Saved(result));
+    });
+}
+
+impl Overlay {
+    unsafe fn place_on(&mut self, game: isize) {
+        let monitor = MonitorFromWindow(game as HWND, MONITOR_DEFAULTTOPRIMARY);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) != 0 {
+            self.monitor = info.rcMonitor;
+        }
+    }
+
+    unsafe fn open(&mut self) {
+        if self.open {
+            return;
+        }
+        self.game = capture::foreground();
+        self.place_on(self.game);
+        self.open = true;
+        self.generation += 1;
+        self.selected = 1;
+        self.frame = None;
+        self.save_when_ready = false;
+        let (hwnd, game, generation) = (self.hwnd as isize, self.game, self.generation);
+        // Grab the moment the button was pressed, like the console does.
+        std::thread::spawn(move || {
+            let result = capture::grab(game).map(Arc::new);
+            post_outcome(hwnd, Outcome::Frame(generation, result));
+        });
+        self.render();
+    }
+
+    unsafe fn close(&mut self) {
+        self.open = false;
+        HUB.bar_open.store(false, Ordering::Release);
+        self.render();
+    }
+
+    fn notify(&mut self, title: &str, detail: String) {
+        self.toast = Some(Toast {
+            title: title.into(),
+            detail,
+            until: Instant::now() + TOAST_TIME,
+        });
+        unsafe {
+            SetTimer(self.hwnd, TOAST_TIMER, 250, None);
+        }
+    }
+
+    unsafe fn activate(&mut self) {
+        match ITEMS[self.selected].0 {
+            Action::Screenshot => {
+                match self.frame.clone() {
+                    Some(Ok(frame)) => save_frame(self.hwnd as isize, self.game, frame),
+                    Some(Err(e)) => self.notify("Screenshot failed", e),
+                    None => self.save_when_ready = true,
+                }
+                self.close();
+            }
+            Action::Recent | Action::Record => {
+                self.notify(
+                    "Not available yet",
+                    "Video capture arrives in the next update.".into(),
+                );
+                self.close();
+            }
+        }
+    }
+
+    unsafe fn event(&mut self, event: Event) {
+        match event {
+            Event::OpenBar => self.open(),
+            Event::CloseBar | Event::Back => {
+                if self.open {
+                    self.close();
+                }
+            }
+            Event::Screenshot => {
+                let (hwnd, game) = (self.hwnd as isize, capture::foreground());
+                if !self.open {
+                    self.place_on(game);
+                }
+                std::thread::spawn(move || match capture::grab(game) {
+                    Ok(frame) => save_frame(hwnd, game, Arc::new(frame)),
+                    Err(e) => post_outcome(hwnd, Outcome::Saved(Err(e))),
+                });
+            }
+            Event::Left if self.open => {
+                self.selected = self.selected.saturating_sub(1);
+                self.render();
+            }
+            Event::Right if self.open => {
+                self.selected = (self.selected + 1).min(ITEMS.len() - 1);
+                self.render();
+            }
+            Event::Confirm if self.open => self.activate(),
+            _ => {}
+        }
+    }
+
+    unsafe fn outcome(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Frame(generation, result) if generation == self.generation => {
+                if self.save_when_ready {
+                    self.save_when_ready = false;
+                    match &result {
+                        Ok(frame) => save_frame(self.hwnd as isize, self.game, frame.clone()),
+                        Err(e) => self.notify("Screenshot failed", e.clone()),
+                    }
+                }
+                self.frame = Some(result);
+                self.render();
+            }
+            Outcome::Frame(..) => {}
+            Outcome::Saved(Ok(path)) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.notify("Screenshot saved", name);
+                self.render();
+            }
+            Outcome::Saved(Err(e)) => {
+                self.notify("Screenshot failed", e);
+                self.render();
+            }
+        }
+    }
+
+    unsafe fn tick(&mut self) {
+        if self
+            .toast
+            .as_ref()
+            .is_some_and(|t| Instant::now() >= t.until)
+        {
+            self.toast = None;
+            KillTimer(self.hwnd, TOAST_TIMER);
+            self.render();
+        }
+    }
+
+    unsafe fn render(&mut self) {
+        if !self.open && self.toast.is_none() {
+            ShowWindow(self.hwnd, SW_HIDE);
+            // Free the monitor-sized buffer while nothing is shown.
+            self.surface = None;
+            return;
+        }
+        let (w, h) = (
+            self.monitor.right - self.monitor.left,
+            self.monitor.bottom - self.monitor.top,
+        );
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        if self
+            .surface
+            .as_ref()
+            .is_none_or(|s| s.width != w || s.height != h)
+        {
+            self.surface = None;
+            match Surface::new(w, h) {
+                Ok(s) => self.surface = Some(s),
+                Err(e) => {
+                    crate::logging::record(&format!("Share overlay: {e}"));
+                    return;
+                }
+            }
+        }
+        let frame = match &self.frame {
+            Some(Ok(f)) if self.open => Some(f.clone()),
+            _ => None,
+        };
+        let (open, selected, generation) = (self.open, self.selected, self.generation);
+        let toast = self
+            .toast
+            .as_ref()
+            .map(|t| (t.title.clone(), t.detail.clone()));
+        let Some(surface) = self.surface.as_mut() else {
+            return;
+        };
+        let thumbnail = frame
+            .as_ref()
+            .and_then(|f| surface.thumbnail(generation, f));
+        let target = surface.target.get();
+        target.BeginDraw();
+        target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        target.Clear(&rgba(0., 0., 0., 0.));
+        let (wf, hf) = (w as f32, h as f32);
+        let s = hf / 1080.;
+        if open {
+            draw_bar(surface, wf, hf, s, selected, thumbnail, frame.as_deref());
+        }
+        if let Some((title, detail)) = toast {
+            draw_toast(surface, wf, s, &title, &detail);
+        }
+        let result = surface.target.get().EndDraw(null_mut(), null_mut());
+        if result < 0 {
+            // Device loss or similar: rebuild on the next draw.
+            self.surface = None;
+            return;
+        }
+        let surface = self.surface.as_ref().unwrap();
+        let mut position = POINT {
+            x: self.monitor.left,
+            y: self.monitor.top,
+        };
+        let mut size = SIZE { cx: w, cy: h };
+        let mut source = POINT { x: 0, y: 0 };
+        let mut blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA,
+        };
+        UpdateLayeredWindow(
+            self.hwnd,
+            null_mut(),
+            &mut position,
+            &mut size,
+            surface.dc,
+            &mut source,
+            0,
+            &mut blend,
+            ULW_ALPHA,
+        );
+        SetWindowPos(
+            self.hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+}
+
+/// The bar along the bottom of the screen: preview on the left, the three
+/// capture actions in the middle, controls hint on the right.
+unsafe fn draw_bar(
+    surface: &Surface,
+    w: f32,
+    h: f32,
+    s: f32,
+    selected: usize,
+    thumbnail: Option<*mut ID2D1Bitmap>,
+    frame: Option<&Frame>,
+) {
+    let target = surface.target.get();
+    let bar_h = 200. * s;
+    let top = h - bar_h;
+    // Soft fade above the bar, then the bar itself.
+    for i in 0..12 {
+        let y = top - (12 - i) as f32 * 4. * s;
+        let alpha = 0.06 * (i as f32 + 1.) / 12.;
+        target.FillRectangle(
+            &rect(0., y, w, y + 4. * s),
+            surface.brush(rgba(0.02, 0.03, 0.06, alpha)),
+        );
+    }
+    target.FillRectangle(
+        &rect(0., top, w, h),
+        surface.brush(rgba(0.035, 0.04, 0.07, 0.94)),
+    );
+
+    // Preview of the moment Create was pressed.
+    let thumb_h = 128. * s;
+    let thumb_w = thumb_h * 16. / 9.;
+    let thumb = rect(
+        56. * s,
+        top + (bar_h - thumb_h) / 2.,
+        56. * s + thumb_w,
+        top + (bar_h + thumb_h) / 2.,
+    );
+    match (thumbnail, frame) {
+        (Some(bitmap), Some(frame)) => {
+            // Fit the frame inside the preview box, letterboxed.
+            let aspect = frame.width as f32 / frame.height.max(1) as f32;
+            let (fw, fh) = if aspect >= 16. / 9. {
+                (thumb_w, thumb_w / aspect)
+            } else {
+                (thumb_h * aspect, thumb_h)
+            };
+            let cx = (thumb.left + thumb.right) / 2.;
+            let cy = (thumb.top + thumb.bottom) / 2.;
+            target.FillRectangle(&thumb, surface.brush(rgba(0., 0., 0., 1.)));
+            target.DrawBitmap(
+                bitmap,
+                &rect(cx - fw / 2., cy - fh / 2., cx + fw / 2., cy + fh / 2.),
+                1.,
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                null(),
+            );
+        }
+        _ => {
+            target.FillRectangle(&thumb, surface.brush(rgba(1., 1., 1., 0.06)));
+        }
+    }
+    target.DrawRectangle(
+        &thumb,
+        surface.brush(rgba(1., 1., 1., 0.18)),
+        1. * s,
+        null_mut(),
+    );
+
+    // The three actions.
+    let cy = top + 84. * s;
+    let spacing = 150. * s;
+    for (i, (action, label)) in ITEMS.iter().enumerate() {
+        let cx = w / 2. + (i as f32 - 1.) * spacing;
+        let active = i == selected;
+        if active {
+            let r = 46. * s;
+            let disc = D2D1_ELLIPSE {
+                point: point(cx, cy),
+                radiusX: r,
+                radiusY: r,
+            };
+            target.FillEllipse(&disc, surface.brush(rgba(0.10, 0.11, 0.15, 1.)));
+            target.DrawEllipse(
+                &disc,
+                surface.brush(rgba(1., 1., 1., 1.)),
+                4. * s,
+                null_mut(),
+            );
+            surface.text(
+                label,
+                rect(cx - 200. * s, cy + 56. * s, cx + 200. * s, cy + 92. * s),
+                24. * s,
+                false,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+                rgba(1., 1., 1., 0.92),
+            );
+        }
+        draw_icon(surface, *action, cx, cy, s, if active { 1. } else { 0.78 });
+    }
+
+    // Controls hint.
+    surface.text(
+        "Cross  Select      Circle  Close",
+        rect(w - 520. * s, top, w - 56. * s, h),
+        19. * s,
+        false,
+        DWRITE_TEXT_ALIGNMENT_TRAILING,
+        rgba(1., 1., 1., 0.55),
+    );
+}
+
+/// Icons: a capture frame (four corners) plus a small badge for each action.
+unsafe fn draw_icon(surface: &Surface, action: Action, cx: f32, cy: f32, s: f32, alpha: f32) {
+    let target = surface.target.get();
+    let white = rgba(1., 1., 1., alpha);
+    let stroke = 3. * s;
+    let half = 17. * s;
+    let arm = 8. * s;
+    let (x0, y0, x1, y1) = (cx - half, cy - half, cx + half, cy + half);
+    for (x, y, dx, dy) in [
+        (x0, y0, 1., 1.),
+        (x1, y0, -1., 1.),
+        (x0, y1, 1., -1.),
+        (x1, y1, -1., -1.),
+    ] {
+        target.DrawLine(
+            point(x, y),
+            point(x + dx * arm, y),
+            surface.brush(white),
+            stroke,
+            null_mut(),
+        );
+        target.DrawLine(
+            point(x, y),
+            point(x, y + dy * arm),
+            surface.brush(white),
+            stroke,
+            null_mut(),
+        );
+    }
+    // The badge sits on the lower-right corner, cut out from the frame.
+    let (bx, by) = (cx + 13. * s, cy + 13. * s);
+    let hole = D2D1_ELLIPSE {
+        point: point(bx, by),
+        radiusX: 11. * s,
+        radiusY: 11. * s,
+    };
+    let backdrop = if alpha >= 1. {
+        rgba(0.10, 0.11, 0.15, 1.)
+    } else {
+        rgba(0.035, 0.04, 0.07, 1.)
+    };
+    target.FillEllipse(&hole, surface.brush(backdrop));
+    match action {
+        Action::Recent => {
+            let clock = D2D1_ELLIPSE {
+                point: point(bx, by),
+                radiusX: 7.5 * s,
+                radiusY: 7.5 * s,
+            };
+            target.DrawEllipse(&clock, surface.brush(white), 2. * s, null_mut());
+            target.DrawLine(
+                point(bx, by),
+                point(bx, by - 4.5 * s),
+                surface.brush(white),
+                2. * s,
+                null_mut(),
+            );
+            target.DrawLine(
+                point(bx, by),
+                point(bx + 3.5 * s, by + 2. * s),
+                surface.brush(white),
+                2. * s,
+                null_mut(),
+            );
+        }
+        Action::Screenshot => {
+            let body = D2D1_ROUNDED_RECT {
+                rect: rect(bx - 8. * s, by - 5. * s, bx + 8. * s, by + 6.5 * s),
+                radiusX: 2. * s,
+                radiusY: 2. * s,
+            };
+            target.FillRoundedRectangle(&body, surface.brush(white));
+            target.FillRectangle(
+                &rect(bx - 3. * s, by - 8. * s, bx + 3. * s, by - 4. * s),
+                surface.brush(white),
+            );
+            let lens = D2D1_ELLIPSE {
+                point: point(bx, by + 0.8 * s),
+                radiusX: 3.2 * s,
+                radiusY: 3.2 * s,
+            };
+            target.FillEllipse(&lens, surface.brush(backdrop));
+        }
+        Action::Record => {
+            let dot = D2D1_ELLIPSE {
+                point: point(bx, by),
+                radiusX: 7.5 * s,
+                radiusY: 7.5 * s,
+            };
+            target.FillEllipse(&dot, surface.brush(rgba(0.90, 0.12, 0.16, alpha)));
+        }
+    }
+}
+
+/// Notice in the top-right corner, like the console's capture notifications.
+unsafe fn draw_toast(surface: &Surface, w: f32, s: f32, title: &str, detail: &str) {
+    let target = surface.target.get();
+    let (tw, th) = (460. * s, 96. * s);
+    let (x, y) = (w - tw - 36. * s, 36. * s);
+    let card = D2D1_ROUNDED_RECT {
+        rect: rect(x, y, x + tw, y + th),
+        radiusX: 12. * s,
+        radiusY: 12. * s,
+    };
+    target.FillRoundedRectangle(&card, surface.brush(rgba(0.06, 0.07, 0.10, 0.95)));
+    target.DrawRoundedRectangle(
+        &card,
+        surface.brush(rgba(1., 1., 1., 0.12)),
+        1. * s,
+        null_mut(),
+    );
+    let (cx, cy) = (x + 46. * s, y + th / 2.);
+    draw_icon(surface, Action::Screenshot, cx, cy, s * 0.9, 1.);
+    surface.text(
+        title,
+        rect(x + 86. * s, y + 14. * s, x + tw - 18. * s, y + 50. * s),
+        22. * s,
+        true,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+        rgba(1., 1., 1., 0.95),
+    );
+    surface.text(
+        detail,
+        rect(x + 86. * s, y + 48. * s, x + tw - 18. * s, y + 82. * s),
+        17. * s,
+        false,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+        rgba(1., 1., 1., 0.6),
+    );
+}
+
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    message: UINT,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match message {
+        WM_SHARE => {
+            if let Some(event) = Event::from_raw(wparam) {
+                OVERLAY.with(|o| {
+                    if let Some(o) = o.borrow_mut().as_mut() {
+                        o.event(event);
+                    }
+                });
+            }
+            0
+        }
+        WM_RESULT => {
+            let outcome = Box::from_raw(lparam as *mut Outcome);
+            OVERLAY.with(|o| {
+                if let Some(o) = o.borrow_mut().as_mut() {
+                    o.outcome(*outcome);
+                }
+            });
+            0
+        }
+        WM_TIMER if wparam == TOAST_TIMER => {
+            OVERLAY.with(|o| {
+                if let Some(o) = o.borrow_mut().as_mut() {
+                    o.tick();
+                }
+            });
+            0
+        }
+        WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        _ => DefWindowProcW(hwnd, message, wparam, lparam),
+    }
+}
+
+unsafe fn run() {
+    let instance = GetModuleHandleW(null());
+    let class = wide("OpenDSShareOverlay");
+    let mut wc: WNDCLASSEXW = std::mem::zeroed();
+    wc.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
+    wc.lpfnWndProc = Some(window_proc);
+    wc.hInstance = instance;
+    wc.lpszClassName = class.as_ptr();
+    if RegisterClassExW(&wc) == 0 {
+        crate::logging::record("Share overlay: RegisterClassExW failed");
+        return;
+    }
+    let title = wide("OpenDS capture");
+    let hwnd = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        class.as_ptr(),
+        title.as_ptr(),
+        WS_POPUP,
+        0,
+        0,
+        1,
+        1,
+        null_mut(),
+        null_mut(),
+        instance,
+        null_mut(),
+    );
+    if hwnd.is_null() {
+        crate::logging::record("Share overlay: CreateWindowExW failed");
+        return;
+    }
+    SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+    OVERLAY.with(|o| {
+        *o.borrow_mut() = Some(Overlay {
+            hwnd,
+            surface: None,
+            monitor: RECT {
+                left: 0,
+                top: 0,
+                right: GetSystemMetrics(SM_CXSCREEN),
+                bottom: GetSystemMetrics(SM_CYSCREEN),
+            },
+            open: false,
+            generation: 0,
+            selected: 1,
+            game: 0,
+            frame: None,
+            save_when_ready: false,
+            toast: None,
+        })
+    });
+    HUB.window.store(hwnd as isize, Ordering::Release);
+    let mut msg: MSG = std::mem::zeroed();
+    while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    HUB.window.store(0, Ordering::Release);
+    HUB.bar_open.store(false, Ordering::Release);
+}
