@@ -57,6 +57,8 @@ const FPS: u32 = 60;
 pub struct Settings {
     pub enabled: bool,
     pub minutes: u32,
+    /// Maximum video height in lines (480 … 2160).
+    pub lines: u32,
 }
 
 struct Ring {
@@ -123,6 +125,7 @@ static RING: Mutex<Option<Ring>> = Mutex::new(None);
 static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
     enabled: true,
     minutes: 5,
+    lines: 1080,
 });
 /// True while a bridge session is connected.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -171,6 +174,7 @@ pub fn settings() -> Settings {
     SETTINGS.lock().map(|s| s.clone()).unwrap_or(Settings {
         enabled: true,
         minutes: 5,
+        lines: 1080,
     })
 }
 pub fn configure(settings: Settings) {
@@ -740,7 +744,8 @@ unsafe fn record_video() -> Result<(), String> {
     let item = capture::monitor_item(monitor)?;
     let size = item.Size().map_err(context_err("Size"))?;
     let (iw, ih) = (size.Width.max(2) as u32, size.Height.max(2) as u32);
-    let (ow, oh) = store::output_size(iw, ih);
+    let lines = settings().lines;
+    let (ow, oh) = store::output_size(iw, ih, lines);
     let params = VideoParams {
         width: ow,
         height: oh,
@@ -794,6 +799,10 @@ unsafe fn record_video() -> Result<(), String> {
         }
         if checked.elapsed() >= Duration::from_secs(2) {
             checked = Instant::now();
+            if settings().lines != lines {
+                crate::logging::record("Recent gameplay: resolution setting changed; restarting");
+                break Ok(());
+            }
             if capture::monitor_of(capture::foreground()) != monitor {
                 crate::logging::record(
                     "Recent gameplay: the game moved to another monitor; restarting",

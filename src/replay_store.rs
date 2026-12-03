@@ -70,10 +70,14 @@ pub struct Record {
     pub data: Vec<u8>,
 }
 
-/// Output size for a capture: at most 1080 lines, even dimensions.
-pub fn output_size(width: u32, height: u32) -> (u32, u32) {
-    let (w, h) = if height > 1080 {
-        ((width as u64 * 1080 / height as u64) as u32, 1080)
+/// Video resolutions offered in settings, as lines (2160 = 4K).
+pub const RESOLUTIONS: [u32; 5] = [480, 720, 1080, 1440, 2160];
+
+/// Output size for a capture: at most `lines` high (never larger than the
+/// screen), same shape, even dimensions.
+pub fn output_size(width: u32, height: u32, lines: u32) -> (u32, u32) {
+    let (w, h) = if height > lines {
+        ((width as u64 * lines as u64 / height as u64) as u32, lines)
     } else {
         (width, height)
     };
@@ -477,10 +481,16 @@ mod tests {
 
     #[test]
     fn sizes_and_choices() {
-        assert_eq!(output_size(3840, 2160), (1920, 1080));
-        assert_eq!(output_size(2560, 1080), (2560, 1080));
-        assert_eq!(output_size(3440, 1440), (2580, 1080));
-        assert_eq!(output_size(1366, 767), (1366, 766));
+        assert_eq!(output_size(3840, 2160, 1080), (1920, 1080));
+        assert_eq!(output_size(2560, 1080, 1080), (2560, 1080));
+        assert_eq!(output_size(3440, 1440, 1080), (2580, 1080));
+        assert_eq!(output_size(1366, 767, 1080), (1366, 766));
+        assert_eq!(output_size(1920, 1080, 480), (852, 480));
+        assert_eq!(output_size(1920, 1080, 720), (1280, 720));
+        // Never upscaled past the screen.
+        assert_eq!(output_size(1920, 1080, 2160), (1920, 1080));
+        assert_eq!(output_size(3840, 2160, 2160), (3840, 2160));
+        assert_eq!(bitrate_for(3840, 2160, 60) / 1_000_000, 39);
         assert_eq!(choices_for(5), vec![15, 30, 60, 300]);
         assert_eq!(choices_for(60).len(), 7);
         assert_eq!(save_label(15), "Save last 15 seconds");

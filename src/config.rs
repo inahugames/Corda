@@ -135,6 +135,8 @@ pub struct Config {
     pub share_replay: bool,
     /// Length of that buffer in minutes: 1, 5, 15, 30 or 60.
     pub share_replay_minutes: u32,
+    /// Clip and recording resolution in lines: 480, 720, 1080, 1440 or 2160.
+    pub share_resolution: u32,
 }
 
 impl Default for Config {
@@ -185,6 +187,7 @@ impl Default for Config {
             share_folder: String::new(),
             share_replay: true,
             share_replay_minutes: 5,
+            share_resolution: 1080,
         }
     }
 }
@@ -232,6 +235,9 @@ impl Config {
         if !crate::replay_store::BUFFER_MINUTES.contains(&self.share_replay_minutes) {
             self.share_replay_minutes = 5;
         }
+        if !crate::replay_store::RESOLUTIONS.contains(&self.share_resolution) {
+            self.share_resolution = 1080;
+        }
         if ![30, 60, 120, 300, 600, 900].contains(&self.monitor_seconds) {
             self.monitor_seconds = 60;
         }
@@ -249,6 +255,7 @@ impl Config {
         crate::replay::Settings {
             enabled: self.share_replay,
             minutes: self.share_replay_minutes,
+            lines: self.share_resolution,
         }
     }
 
@@ -439,6 +446,7 @@ impl Config {
                 "share_folder" => cfg.share_folder = value.to_owned(),
                 "share_replay" => boolean!(share_replay),
                 "share_replay_minutes" => number!(share_replay_minutes),
+                "share_resolution" => number!(share_resolution),
                 _ => {}
             }
         }
@@ -519,7 +527,8 @@ impl Config {
             share_touchpad_create,
             share_folder,
             share_replay,
-            share_replay_minutes
+            share_replay_minutes,
+            share_resolution
         );
         if [
             &self.device_path,

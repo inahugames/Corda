@@ -115,6 +115,7 @@ struct Controls {
     share_touchpad: nwg::CheckBox,
     share_replay: nwg::CheckBox,
     share_minutes: nwg::ComboBox<String>,
+    share_resolution: nwg::ComboBox<String>,
     share_folder: nwg::TextInput,
     share_choose: nwg::Button,
     share_default: nwg::Button,
@@ -550,6 +551,32 @@ impl App {
                 })
                 .parent(window)
                 .collection(
+                    crate::replay_store::RESOLUTIONS
+                        .iter()
+                        .map(|l| {
+                            if *l == 2160 {
+                                "2160p (4K)".to_string()
+                            } else {
+                                format!("{l}p")
+                            }
+                        })
+                        .collect(),
+                )
+                .selected_index(
+                    crate::replay_store::RESOLUTIONS
+                        .iter()
+                        .position(|l| *l == cfg.share_resolution)
+                        .or(Some(2)),
+                )
+                .build(&mut ui.share_resolution)?;
+            nwg::ComboBox::builder()
+                .flags(unsafe {
+                    nwg::ComboBoxFlags::from_bits_unchecked(
+                        WS_VISIBLE | WS_TABSTOP | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+                    )
+                })
+                .parent(window)
+                .collection(
                     (10..=20)
                         .map(|gain| {
                             if gain == 10 {
@@ -795,6 +822,7 @@ impl App {
             &self.share_touchpad.handle,
             &self.share_replay.handle,
             &self.share_minutes.handle,
+            &self.share_resolution.handle,
             &self.share_folder.handle,
             &self.share_choose.handle,
             &self.share_default.handle,
@@ -940,20 +968,22 @@ impl App {
             let left = x + 16;
             let field = left + inner / 3;
             let fw = inner - inner / 3;
-            group(x, 100, width, 236, crate::tr!(settings_create_button));
-            put(&self.share_enabled.handle, left, 143, inner, 26);
-            put(&self.share_touchpad.handle, left, 173, inner, 26);
-            caption(left, 204, inner, crate::tr!(capture_create_note));
-            group(x, 252, width, 405, crate::tr!(settings_recent_gameplay));
-            put(&self.share_replay.handle, left, 295, inner, 26);
-            caption(left, 330, inner / 3, crate::tr!(capture_buffer_length));
-            put(&self.share_minutes.handle, field, 328, fw, 200);
-            caption(left, 368, inner, crate::tr!(capture_buffer_note));
-            group(x, 421, width, 560, crate::tr!(settings_capture_folder));
-            put(&self.share_folder.handle, left, 464, inner - 216, 30);
-            put(&self.share_choose.handle, left + inner - 208, 464, 100, 30);
-            put(&self.share_default.handle, left + inner - 100, 464, 100, 30);
-            caption(left, 504, inner, crate::tr!(capture_folder_note));
+            group(x, 100, width, 222, crate::tr!(settings_create_button));
+            put(&self.share_enabled.handle, left, 140, inner, 26);
+            put(&self.share_touchpad.handle, left, 168, inner, 26);
+            caption(left, 197, inner, crate::tr!(capture_create_note));
+            group(x, 236, width, 408, crate::tr!(settings_recent_gameplay));
+            put(&self.share_replay.handle, left, 276, inner, 26);
+            caption(left, 310, inner / 3, crate::tr!(capture_buffer_length));
+            put(&self.share_minutes.handle, field, 308, fw, 200);
+            caption(left, 344, inner / 3, crate::tr!(capture_resolution));
+            put(&self.share_resolution.handle, field, 342, fw, 200);
+            caption(left, 380, inner, crate::tr!(capture_buffer_note));
+            group(x, 422, width, 560, crate::tr!(settings_capture_folder));
+            put(&self.share_folder.handle, left, 462, inner - 216, 30);
+            put(&self.share_choose.handle, left + inner - 208, 462, 100, 30);
+            put(&self.share_default.handle, left + inner - 100, 462, 100, 30);
+            caption(left, 502, inner, crate::tr!(capture_folder_note));
             return;
         }
         if self.page.get() == 5 {
@@ -1862,6 +1892,13 @@ impl App {
         {
             c.share_replay_minutes = minutes;
         }
+        if let Some(&lines) = self
+            .share_resolution
+            .selection()
+            .and_then(|i| crate::replay_store::RESOLUTIONS.get(i))
+        {
+            c.share_resolution = lines;
+        }
         c.share_folder = self.share_folder.text().trim().to_owned();
         c.device_path = self
             .device
@@ -2704,6 +2741,7 @@ impl App {
                         &self.route.handle,
                         &self.haptic_gain.handle,
                         &self.share_minutes.handle,
+                        &self.share_resolution.handle,
                     ]
                     .contains(&&handle)
                 || event == E::OnButtonClick
