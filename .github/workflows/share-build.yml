@@ -20,10 +20,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
         with:
           persist-credentials: false
-      - name: Use crates.io directly
-        shell: pwsh
-        run: |
-          Set-Content -Encoding utf8 .cargo/config.toml "[target.x86_64-pc-windows-msvc]`nrustflags = [`"-C`", `"target-feature=+crt-static`"]`n"
       - name: Build, test and package
         id: build
         shell: pwsh
