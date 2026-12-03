@@ -37,6 +37,7 @@ mod hidhide;
 mod i18n;
 mod language_pack;
 mod logging;
+mod mic_mute;
 mod microphone;
 mod migrate;
 mod monitor;
@@ -232,6 +233,7 @@ fn cli() -> Result<(), String> {
     let path = config::Config::path();
     let cfg = config::Config::load(&path)?;
     sounds::configure(cfg.sound_settings());
+    mic_mute::configure(cfg.mute_light_low_battery, cfg.battery_threshold);
     share_overlay::start();
     replay::start(cfg.replay_settings());
     if command == "gui" || command == "tray" {

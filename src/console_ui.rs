@@ -596,6 +596,7 @@ enum Id {
     Fullscreen,
     Sounds,
     ControllerSounds,
+    MuteLightBattery,
     SoundFile(crate::sounds::Sound),
     ResetSounds,
     Battery,
@@ -819,22 +820,30 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
                 c.console_fullscreen,
             ),
         ],
-        1 => vec![choice(
-            Id::Battery,
-            "Low battery warning",
-            "Notify when the controller battery drops to",
-            BATTERY
-                .iter()
-                .map(|b| {
-                    if *b == 0 {
-                        "Off".into()
-                    } else {
-                        format!("{b}%")
-                    }
-                })
-                .collect(),
-            nearest(&BATTERY, c.battery_threshold),
-        )],
+        1 => vec![
+            choice(
+                Id::Battery,
+                "Low battery warning",
+                "Notify when the controller battery drops to",
+                BATTERY
+                    .iter()
+                    .map(|b| {
+                        if *b == 0 {
+                            "Off".into()
+                        } else {
+                            format!("{b}%")
+                        }
+                    })
+                    .collect(),
+                nearest(&BATTERY, c.battery_threshold),
+            ),
+            toggle(
+                Id::MuteLightBattery,
+                "Blink the mute light",
+                "Pulse the controller's mute light while the battery is low",
+                c.mute_light_low_battery,
+            ),
+        ],
         2 => {
             let file = |sound: crate::sounds::Sound| -> String {
                 let path = c.sound_settings().files[crate::sounds::index(sound)].clone();
@@ -1114,6 +1123,7 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
         Id::Fullscreen => n.console_fullscreen = !n.console_fullscreen,
         Id::Sounds => n.console_sounds = !n.console_sounds,
         Id::ControllerSounds => n.controller_sounds = !n.controller_sounds,
+        Id::MuteLightBattery => n.mute_light_low_battery = !n.mute_light_low_battery,
         Id::SoundFile(sound) => return Effect::ChooseSound(sound),
         Id::ResetSounds => {
             for sound in crate::sounds::ALL {
@@ -2813,21 +2823,31 @@ fn run(commands: Vec<Command>) {
     });
 }
 
+/// Opens a file with its default app. ShellExecute runs on a thread of its
+/// own (single-threaded COM, as the shell expects): it can take a while and
+/// pump window messages, which must not reach the caller's windows mid-update.
 pub(crate) fn open(path: &str) {
-    use windows::{
-        core::HSTRING, Win32::UI::Shell::ShellExecuteW,
-        Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
-    };
-    unsafe {
+    let path = path.to_owned();
+    std::thread::spawn(move || unsafe {
+        use windows::{
+            core::HSTRING,
+            Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED},
+            Win32::UI::Shell::ShellExecuteW,
+            Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+        };
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
         ShellExecuteW(
             None,
             &HSTRING::from("open"),
-            &HSTRING::from(path),
+            &HSTRING::from(path.as_str()),
             None,
             None,
             SW_SHOWNORMAL,
         );
-    }
+        if com {
+            CoUninitialize();
+        }
+    });
 }
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

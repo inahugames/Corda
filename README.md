@@ -29,6 +29,7 @@ Corda is free and open source (GPL-3.0-or-later). It is a fork of [OpenDS](https
 - **Recent gameplay.** The last 1 to 60 minutes are kept, so you can save what just happened as a clip of 15 seconds up to an hour.
 - **Recording.** Start and stop a recording of up to an hour from the bar.
 - **Console-style interface.** Home, Controller & audio, Captures and Settings, navigable with the controller, keyboard or mouse. Full screen with F11.
+- **Mute button that works.** The mic starts muted with the mute light on; press Mute to go live, like on a PS5 (with the experimental Microphone setting on). The light can also pulse when the battery is low.
 - **Starts when you do.** Optionally start the bridge as soon as a Bluetooth DualSense connects, and run in the tray when Windows starts.
 - **Quiet notifications.** Soft sounds for the bridge starting, low battery, the capture bar and menus. Each one can be swapped for your own audio file.
 - **Advanced tools.** A live input monitor, input history overlay, diagnostics and every setting from OpenDS remain under Settings › Advanced.

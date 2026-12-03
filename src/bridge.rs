@@ -752,6 +752,7 @@ fn run_session(
         return Err(crate::tr!(bridge_viiper_does_not_support_the_usb_audio).into());
     }
     let audio = AudioSession::new(cfg.buffer as usize);
+    let mut mute = crate::mic_mute::Mute::start();
     #[cfg(feature = "paired-feedback-experiment")]
     let _ = audio
         .paired_device_buffer
@@ -989,7 +990,12 @@ fn run_session(
                                     .pcm(if forwarded { 4 } else { 3 }, 1, 48000, pcm)
                             },
                             |frame| {
-                                let ok = session.device.send_microphone(frame);
+                                // Muted: the virtual mic stays, but hears silence.
+                                let ok = if crate::mic_mute::muted() {
+                                    session.device.send_microphone(&[0; 192])
+                                } else {
+                                    session.device.send_microphone(frame)
+                                };
                                 if ok {
                                     state.monitor.mic_usb_frames.fetch_add(1, Ordering::Relaxed);
                                 }
@@ -1018,6 +1024,21 @@ fn run_session(
                 }
                 if let Some(mut usb) = report.usb_payload() {
                     guide.apply(&mut usb, attached_at.elapsed());
+                    mute.filter(&mut usb, microphone.is_some());
+                    let battery = state
+                        .monitor
+                        .battery
+                        .snapshot()
+                        .view(state.monitor.battery.now());
+                    if mute
+                        .update(
+                            battery.percent,
+                            battery.status == crate::battery::Status::Discharging,
+                        )
+                        .is_some()
+                    {
+                        audio.refresh_mute_light();
+                    }
                     crate::share::filter(&mut share_filter, &mut usb, attached_at.elapsed());
                     if !session.device.send_raw_report(&usb) {
                         return Err(crate::tr!(bridge_could_not_submit_virtual_device_input).into());

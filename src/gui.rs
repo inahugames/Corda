@@ -2065,6 +2065,7 @@ impl App {
         *self.config.borrow_mut() = c.clone();
         // Capture settings apply right away, even while bridging.
         crate::sounds::configure(c.sound_settings());
+        crate::mic_mute::configure(c.mute_light_low_battery, c.battery_threshold);
         crate::share::configure(c.share_settings());
         crate::replay::configure(c.replay_settings());
         self.refresh_save_button();
@@ -2520,6 +2521,7 @@ impl App {
         crate::share::configure(c.share_settings());
         crate::replay::configure(c.replay_settings());
         crate::sounds::configure(c.sound_settings());
+        crate::mic_mute::configure(c.mute_light_low_battery, c.battery_threshold);
         self.sync_form(&c);
         self.refresh_save_button();
         Ok(())

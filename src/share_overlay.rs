@@ -1310,6 +1310,19 @@ unsafe fn draw_toast(
     surface.wrap.set(false);
 }
 
+/// Runs `f` on the overlay unless it is already in use further up the stack.
+fn with_overlay(f: impl FnOnce(&mut Overlay)) -> bool {
+    OVERLAY.with(|o| match o.try_borrow_mut() {
+        Ok(mut overlay) => {
+            if let Some(overlay) = overlay.as_mut() {
+                f(overlay);
+            }
+            true
+        }
+        Err(_) => false,
+    })
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: UINT,
@@ -1317,39 +1330,35 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
+        // Messages can arrive while the overlay is already busy (a call that
+        // pumps messages); those are posted again rather than re-entered.
         WM_SHARE => {
             if let Some(event) = Event::from_raw(wparam) {
-                OVERLAY.with(|o| {
-                    if let Some(o) = o.borrow_mut().as_mut() {
-                        o.event(event);
-                    }
-                });
+                if !with_overlay(|o| o.event(event)) {
+                    PostMessageW(hwnd, message, wparam, lparam);
+                }
             }
             0
         }
         WM_RESULT => {
-            let outcome = Box::from_raw(lparam as *mut Outcome);
-            OVERLAY.with(|o| {
-                if let Some(o) = o.borrow_mut().as_mut() {
+            let mut outcome = Some(Box::from_raw(lparam as *mut Outcome));
+            if !with_overlay(|o| {
+                if let Some(outcome) = outcome.take() {
                     o.outcome(*outcome);
                 }
-            });
+            }) {
+                if let Some(outcome) = outcome.take() {
+                    PostMessageW(hwnd, message, wparam, Box::into_raw(outcome) as LPARAM);
+                }
+            }
             0
         }
         WM_TIMER if wparam == RECORDING_TIMER => {
-            OVERLAY.with(|o| {
-                if let Some(o) = o.borrow_mut().as_mut() {
-                    o.recording_tick();
-                }
-            });
+            with_overlay(|o| o.recording_tick());
             0
         }
         WM_TIMER if wparam == TOAST_TIMER => {
-            OVERLAY.with(|o| {
-                if let Some(o) = o.borrow_mut().as_mut() {
-                    o.tick();
-                }
-            });
+            with_overlay(|o| o.tick());
             0
         }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,

@@ -332,9 +332,18 @@ impl AudioSession {
         // A stop report may arrive only once, so it must survive contention.
         if let Ok(mut s) = self.output.lock() {
             merge_output(&mut s, &p);
+            // Corda owns the mute light (mic state, low battery).
+            crate::mic_mute::apply(&mut s);
             if p[1] & 8 != 0 {
                 self.light_reset.store(true, Ordering::Release);
             }
+            self.revision.fetch_add(1, Ordering::Release);
+        }
+    }
+    /// Sends the current mute light with the next output report.
+    pub fn refresh_mute_light(&self) {
+        if let Ok(mut s) = self.output.lock() {
+            crate::mic_mute::apply(&mut s);
             self.revision.fetch_add(1, Ordering::Release);
         }
     }
