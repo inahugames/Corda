@@ -63,6 +63,7 @@ enum Outcome {
     /// The frame taken when the bar opened. `u64` is the bar's open counter.
     Frame(u64, Result<Arc<Frame>, String>),
     Saved(Result<PathBuf, String>),
+    Clip(Result<PathBuf, String>),
 }
 
 static START: Once = Once::new();
@@ -316,6 +317,7 @@ impl Surface {
 }
 
 struct Toast {
+    icon: Action,
     title: String,
     detail: String,
     until: Instant,
@@ -334,6 +336,8 @@ struct Overlay {
     /// The bar was closed with "Take screenshot" before its frame arrived.
     save_when_ready: bool,
     toast: Option<Toast>,
+    /// "Recent gameplay" list: the choices in seconds and the highlighted one.
+    menu: Option<(Vec<u32>, usize)>,
 }
 
 thread_local! {
@@ -378,6 +382,7 @@ impl Overlay {
         self.open = true;
         self.generation += 1;
         self.selected = 1;
+        self.menu = None;
         self.frame = None;
         self.save_when_ready = false;
         let (hwnd, game, generation) = (self.hwnd as isize, self.game, self.generation);
@@ -391,12 +396,17 @@ impl Overlay {
 
     unsafe fn close(&mut self) {
         self.open = false;
+        self.menu = None;
         HUB.bar_open.store(false, Ordering::Release);
         self.render();
     }
 
-    fn notify(&mut self, title: &str, detail: String) {
+    fn notify(&mut self, icon: Action, title: &str, detail: String) {
+        if title.contains("failed") || title.contains("unavailable") {
+            crate::logging::record(&format!("Share: {title}: {detail}"));
+        }
         self.toast = Some(Toast {
+            icon,
             title: title.into(),
             detail,
             until: Instant::now() + TOAST_TIME,
@@ -411,24 +421,81 @@ impl Overlay {
             Action::Screenshot => {
                 match self.frame.clone() {
                     Some(Ok(frame)) => save_frame(self.hwnd as isize, self.game, frame),
-                    Some(Err(e)) => self.notify("Screenshot failed", e),
+                    Some(Err(e)) => self.notify(Action::Screenshot, "Screenshot failed", e),
                     None => self.save_when_ready = true,
                 }
                 self.close();
             }
-            Action::Recent | Action::Record => {
+            Action::Recent => {
+                if crate::replay::is_recording() {
+                    let choices =
+                        crate::replay_store::choices_for(crate::replay::settings().minutes);
+                    self.menu = Some((choices, 0));
+                    self.render();
+                } else {
+                    let reason = if !crate::replay::settings().enabled {
+                        "Recent gameplay is turned off in the settings.".to_string()
+                    } else {
+                        crate::replay::last_error()
+                            .unwrap_or_else(|| "Recording has not started yet.".into())
+                    };
+                    self.notify(Action::Recent, "Recent gameplay unavailable", reason);
+                    self.close();
+                }
+            }
+            Action::Record => {
                 self.notify(
+                    Action::Record,
                     "Not available yet",
-                    "Video capture arrives in the next update.".into(),
+                    "Recording arrives in the next update.".into(),
                 );
                 self.close();
             }
         }
     }
 
+    unsafe fn save_clip(&mut self, seconds: u32) {
+        let (hwnd, game) = (self.hwnd as isize, self.game);
+        self.notify(
+            Action::Recent,
+            "Saving video clip…",
+            crate::replay_store::save_label(seconds).replacen("Save", "The", 1),
+        );
+        self.close();
+        std::thread::spawn(move || {
+            let folder = crate::share::settings().folder;
+            let result = crate::replay::save(seconds, game, &folder);
+            post_outcome(hwnd, Outcome::Clip(result));
+        });
+    }
+
     unsafe fn event(&mut self, event: Event) {
         match event {
             Event::OpenBar => self.open(),
+            Event::Back if self.menu.is_some() => {
+                self.menu = None;
+                self.render();
+            }
+            Event::Up | Event::Down if self.menu.is_some() => {
+                if let Some((choices, index)) = self.menu.as_mut() {
+                    *index = if event == Event::Up {
+                        index.saturating_sub(1)
+                    } else {
+                        (*index + 1).min(choices.len().saturating_sub(1))
+                    };
+                }
+                self.render();
+            }
+            Event::Confirm if self.menu.is_some() => {
+                let seconds = self
+                    .menu
+                    .as_ref()
+                    .and_then(|(choices, index)| choices.get(*index).copied());
+                if let Some(seconds) = seconds {
+                    self.save_clip(seconds);
+                }
+            }
+            Event::Left | Event::Right if self.menu.is_some() => {}
             Event::CloseBar | Event::Back => {
                 if self.open {
                     self.close();
@@ -464,7 +531,7 @@ impl Overlay {
                     self.save_when_ready = false;
                     match &result {
                         Ok(frame) => save_frame(self.hwnd as isize, self.game, frame.clone()),
-                        Err(e) => self.notify("Screenshot failed", e.clone()),
+                        Err(e) => self.notify(Action::Screenshot, "Screenshot failed", e.clone()),
                     }
                 }
                 self.frame = Some(result);
@@ -476,11 +543,23 @@ impl Overlay {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                self.notify("Screenshot saved", name);
+                self.notify(Action::Screenshot, "Screenshot saved", name);
                 self.render();
             }
             Outcome::Saved(Err(e)) => {
-                self.notify("Screenshot failed", e);
+                self.notify(Action::Screenshot, "Screenshot failed", e);
+                self.render();
+            }
+            Outcome::Clip(Ok(path)) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.notify(Action::Recent, "Video clip saved", name);
+                self.render();
+            }
+            Outcome::Clip(Err(e)) => {
+                self.notify(Action::Recent, "Video clip failed", e);
                 self.render();
             }
         }
@@ -534,7 +613,8 @@ impl Overlay {
         let toast = self
             .toast
             .as_ref()
-            .map(|t| (t.title.clone(), t.detail.clone()));
+            .map(|t| (t.icon, t.title.clone(), t.detail.clone()));
+        let menu = self.menu.clone();
         let Some(surface) = self.surface.as_mut() else {
             return;
         };
@@ -550,9 +630,12 @@ impl Overlay {
         let s = hf / 1080.;
         if open {
             draw_bar(surface, wf, hf, s, selected, thumbnail, frame.as_deref());
+            if let Some((choices, index)) = &menu {
+                draw_menu(surface, wf, hf, s, choices, *index);
+            }
         }
-        if let Some((title, detail)) = toast {
-            draw_toast(surface, wf, s, &title, &detail);
+        if let Some((icon, title, detail)) = toast {
+            draw_toast(surface, wf, s, icon, &title, &detail);
         }
         let result = surface.target.get().EndDraw(null_mut(), null_mut());
         if result < 0 {
@@ -698,13 +781,76 @@ unsafe fn draw_bar(
 
     // Controls hint.
     surface.text(
-        "Cross  Select      Circle  Close",
+        "Cross  Select      Circle  Back",
         rect(w - 520. * s, top, w - 56. * s, h),
         19. * s,
         false,
         DWRITE_TEXT_ALIGNMENT_TRAILING,
         rgba(1., 1., 1., 0.55),
     );
+}
+
+/// The "Recent gameplay" list, above its button.
+unsafe fn draw_menu(surface: &Surface, w: f32, h: f32, s: f32, choices: &[u32], index: usize) {
+    let target = surface.target.get();
+    let row = 54. * s;
+    let width = 400. * s;
+    let title_h = 50. * s;
+    let height = title_h + row * choices.len() as f32 + 12. * s;
+    let cx = w / 2. - 150. * s;
+    let bottom = h - 200. * s - 18. * s;
+    let (x, y) = (cx - width / 2., bottom - height);
+    let panel = D2D1_ROUNDED_RECT {
+        rect: rect(x, y, x + width, bottom),
+        radiusX: 12. * s,
+        radiusY: 12. * s,
+    };
+    target.FillRoundedRectangle(&panel, surface.brush(rgba(0.06, 0.07, 0.10, 0.96)));
+    target.DrawRoundedRectangle(
+        &panel,
+        surface.brush(rgba(1., 1., 1., 0.12)),
+        1. * s,
+        null_mut(),
+    );
+    let buffered = crate::replay::buffered_seconds();
+    let title = if buffered >= 60 {
+        format!("Recent gameplay · {} min buffered", buffered / 60)
+    } else {
+        format!("Recent gameplay · {buffered} s buffered")
+    };
+    surface.text(
+        &title,
+        rect(x + 24. * s, y + 6. * s, x + width - 24. * s, y + title_h),
+        18. * s,
+        false,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+        rgba(1., 1., 1., 0.55),
+    );
+    for (i, seconds) in choices.iter().enumerate() {
+        let top = y + title_h + row * i as f32;
+        let active = i == index;
+        if active {
+            let highlight = D2D1_ROUNDED_RECT {
+                rect: rect(
+                    x + 8. * s,
+                    top + 2. * s,
+                    x + width - 8. * s,
+                    top + row - 2. * s,
+                ),
+                radiusX: 8. * s,
+                radiusY: 8. * s,
+            };
+            target.FillRoundedRectangle(&highlight, surface.brush(rgba(1., 1., 1., 0.14)));
+        }
+        surface.text(
+            &crate::replay_store::save_label(*seconds),
+            rect(x + 24. * s, top, x + width - 24. * s, top + row),
+            21. * s,
+            active,
+            DWRITE_TEXT_ALIGNMENT_LEADING,
+            rgba(1., 1., 1., if active { 1. } else { 0.75 }),
+        );
+    }
 }
 
 /// Icons: a capture frame (four corners) plus a small badge for each action.
@@ -802,7 +948,7 @@ unsafe fn draw_icon(surface: &Surface, action: Action, cx: f32, cy: f32, s: f32,
 }
 
 /// Notice in the top-right corner, like the console's capture notifications.
-unsafe fn draw_toast(surface: &Surface, w: f32, s: f32, title: &str, detail: &str) {
+unsafe fn draw_toast(surface: &Surface, w: f32, s: f32, icon: Action, title: &str, detail: &str) {
     let target = surface.target.get();
     let (tw, th) = (460. * s, 96. * s);
     let (x, y) = (w - tw - 36. * s, 36. * s);
@@ -819,7 +965,7 @@ unsafe fn draw_toast(surface: &Surface, w: f32, s: f32, title: &str, detail: &st
         null_mut(),
     );
     let (cx, cy) = (x + 46. * s, y + th / 2.);
-    draw_icon(surface, Action::Screenshot, cx, cy, s * 0.9, 1.);
+    draw_icon(surface, icon, cx, cy, s * 0.9, 1.);
     surface.text(
         title,
         rect(x + 86. * s, y + 14. * s, x + tw - 18. * s, y + 50. * s),
@@ -926,6 +1072,7 @@ unsafe fn run() {
             frame: None,
             save_when_ready: false,
             toast: None,
+            menu: None,
         })
     });
     HUB.window.store(hwnd as isize, Ordering::Release);

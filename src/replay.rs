@@ -1,0 +1,1119 @@
+//! "Recent gameplay": records the game's screen and the PC's sound into an
+//! on-disk ring buffer while the bridge runs, and writes the last N seconds to an
+//! MP4 on request.
+//!
+//! Video: Windows.Graphics.Capture → D3D11 video processor (BGRA → NV12, scaled to
+//! at most 1080 lines) → the GPU's H.264 encoder via Media Foundation.
+//! Audio: WASAPI loopback of the default output → 48 kHz stereo PCM, encoded to
+//! AAC only when a clip is saved. Everything ships with Windows 10.
+use crate::capture;
+use crate::replay_store::{self as store, ChunkWriter, Kind, Record, VideoParams};
+use std::{
+    collections::VecDeque,
+    mem::ManuallyDrop,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, Once,
+    },
+    time::{Duration, Instant},
+};
+use windows::{
+    core::{Interface, PCWSTR},
+    Graphics::{Capture::Direct3D11CaptureFramePool, DirectX::DirectXPixelFormat},
+    Win32::{
+        Foundation::RECT,
+        Graphics::{
+            Direct3D11::*,
+            Dxgi::Common::{
+                DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+                DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT_B8G8R8A8_UNORM,
+                DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
+            },
+            Gdi::HMONITOR,
+        },
+        Media::{
+            Audio::{
+                eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator,
+                MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_LOOPBACK, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+            },
+            MediaFoundation::*,
+            Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT,
+        },
+        System::{
+            Com::{
+                CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
+            },
+            Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
+            Variant::VARIANT,
+        },
+    },
+};
+
+const FPS: u32 = 60;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub enabled: bool,
+    pub minutes: u32,
+}
+
+struct Ring {
+    dir: PathBuf,
+    writer: Option<ChunkWriter>,
+    chunks: VecDeque<store::Chunk>,
+    counter: u64,
+    minutes: u32,
+}
+impl Ring {
+    fn retire(&mut self) {
+        if let Some(w) = self.writer.take() {
+            if let Ok(chunk) = w.finish() {
+                self.chunks.push_back(chunk);
+            }
+        }
+    }
+    fn open(&mut self, params: VideoParams, start: i64) {
+        self.retire();
+        self.counter += 1;
+        let path = self.dir.join(format!("{:08}.bin", self.counter));
+        match ChunkWriter::create(path, params, start) {
+            Ok(w) => self.writer = Some(w),
+            Err(e) => fail(format!("Could not write the gameplay buffer: {e}")),
+        }
+        // Keep one chunk more than the buffer length, so a full-length clip fits.
+        let keep_from =
+            start - (self.minutes as i64 * 60) * store::TICKS_PER_SECOND - store::CHUNK_TICKS;
+        while self.chunks.front().is_some_and(|c| c.end < keep_from) {
+            if let Some(old) = self.chunks.pop_front() {
+                let _ = std::fs::remove_file(old.path);
+            }
+        }
+    }
+    fn write(&mut self, record: &Record) {
+        let Some(writer) = self.writer.as_mut() else {
+            return;
+        };
+        if record.kind == Kind::Video && record.time >= writer.start + store::CHUNK_TICKS {
+            let params = writer.params;
+            self.open(params, record.time);
+        }
+        if let Some(writer) = self.writer.as_mut() {
+            if let Err(e) = writer.write(record) {
+                fail(format!("Could not write the gameplay buffer: {e}"));
+                self.writer = None;
+            }
+        }
+    }
+}
+
+static RING: Mutex<Option<Ring>> = Mutex::new(None);
+static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
+    enabled: true,
+    minutes: 5,
+});
+/// True while a bridge session is connected.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// True while video is actually being recorded.
+static RECORDING: AtomicBool = AtomicBool::new(false);
+static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+static START: Once = Once::new();
+static MF: Once = Once::new();
+
+fn fail(message: String) {
+    crate::logging::record(&format!("Recent gameplay: {message}"));
+    if let Ok(mut e) = LAST_ERROR.lock() {
+        *e = Some(message);
+    }
+}
+
+pub fn settings() -> Settings {
+    SETTINGS.lock().map(|s| s.clone()).unwrap_or(Settings {
+        enabled: true,
+        minutes: 5,
+    })
+}
+pub fn configure(settings: Settings) {
+    if let Ok(mut s) = SETTINGS.lock() {
+        *s = settings;
+    }
+    if let Ok(mut r) = RING.lock() {
+        if let Some(r) = r.as_mut() {
+            r.minutes = self::settings().minutes;
+        }
+    }
+}
+pub fn set_active(active: bool) {
+    ACTIVE.store(active, Ordering::Release);
+}
+fn wanted() -> bool {
+    ACTIVE.load(Ordering::Acquire) && settings().enabled
+}
+pub fn is_recording() -> bool {
+    RECORDING.load(Ordering::Acquire)
+}
+pub fn last_error() -> Option<String> {
+    LAST_ERROR.lock().ok().and_then(|e| e.clone())
+}
+
+/// Performance-counter time in 100 ns ticks, the clock of capture and WASAPI.
+pub fn now() -> i64 {
+    unsafe {
+        let (mut count, mut frequency) = (0i64, 1i64);
+        let _ = QueryPerformanceCounter(&mut count);
+        let _ = QueryPerformanceFrequency(&mut frequency);
+        (count as i128 * store::TICKS_PER_SECOND as i128 / frequency.max(1) as i128) as i64
+    }
+}
+
+fn startup_media_foundation() {
+    MF.call_once(|| unsafe {
+        if let Err(e) = MFStartup(MF_VERSION, MFSTARTUP_FULL) {
+            fail(format!("Media Foundation is not available: {e}"));
+        }
+    });
+}
+
+/// Starts the recorder threads once per process. They idle until a bridge
+/// session is active and recording is enabled.
+pub fn start(settings: Settings) {
+    configure(settings);
+    START.call_once(|| {
+        let dir = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("OpenDS")
+            .join("replay");
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            fail(format!("Could not create {}: {e}", dir.display()));
+            return;
+        }
+        if let Ok(mut r) = RING.lock() {
+            *r = Some(Ring {
+                dir,
+                writer: None,
+                chunks: VecDeque::new(),
+                counter: 0,
+                minutes: self::settings().minutes,
+            });
+        }
+        let _ = std::thread::Builder::new()
+            .name("replay-video".into())
+            .spawn(|| loop {
+                if wanted() {
+                    if let Err(e) = unsafe { record_video() } {
+                        fail(e);
+                        // Do not spin on a persistent failure.
+                        std::thread::sleep(Duration::from_secs(5));
+                    }
+                    RECORDING.store(false, Ordering::Release);
+                    if let Ok(mut r) = RING.lock() {
+                        if let Some(r) = r.as_mut() {
+                            r.retire();
+                        }
+                    }
+                } else {
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            });
+        let _ = std::thread::Builder::new()
+            .name("replay-audio".into())
+            .spawn(|| loop {
+                if wanted() {
+                    if let Err(e) = unsafe { record_audio() } {
+                        fail(e);
+                        std::thread::sleep(Duration::from_secs(2));
+                    }
+                } else {
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            });
+    });
+}
+
+fn write(record: &Record) {
+    if let Ok(mut r) = RING.lock() {
+        if let Some(r) = r.as_mut() {
+            r.write(record);
+        }
+    }
+}
+
+/// BGRA capture frames → NV12 textures the encoder can take.
+struct Converter {
+    context: ID3D11DeviceContext,
+    video: ID3D11VideoContext,
+    processor: ID3D11VideoProcessor,
+    input: ID3D11Texture2D,
+    input_view: ID3D11VideoProcessorInputView,
+    outputs: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
+    next: usize,
+}
+impl Converter {
+    unsafe fn new(
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        (iw, ih): (u32, u32),
+        (ow, oh): (u32, u32),
+    ) -> Result<Self, String> {
+        let video_device: ID3D11VideoDevice =
+            device.cast().map_err(context_err("ID3D11VideoDevice"))?;
+        let video: ID3D11VideoContext =
+            context.cast().map_err(context_err("ID3D11VideoContext"))?;
+        let rate = DXGI_RATIONAL {
+            Numerator: FPS,
+            Denominator: 1,
+        };
+        let desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+            InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+            InputFrameRate: rate,
+            InputWidth: iw,
+            InputHeight: ih,
+            OutputFrameRate: rate,
+            OutputWidth: ow,
+            OutputHeight: oh,
+            Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+        };
+        let enumerator = video_device
+            .CreateVideoProcessorEnumerator(&desc)
+            .map_err(context_err("CreateVideoProcessorEnumerator"))?;
+        let processor = video_device
+            .CreateVideoProcessor(&enumerator, 0)
+            .map_err(context_err("CreateVideoProcessor"))?;
+        if let Ok(video1) = video.cast::<ID3D11VideoContext1>() {
+            video1.VideoProcessorSetStreamColorSpace1(
+                &processor,
+                0,
+                DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+            );
+            video1.VideoProcessorSetOutputColorSpace1(
+                &processor,
+                DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+            );
+        }
+        video.VideoProcessorSetStreamFrameFormat(
+            &processor,
+            0,
+            D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+        );
+        video.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
+        let source = RECT {
+            left: 0,
+            top: 0,
+            right: iw as i32,
+            bottom: ih as i32,
+        };
+        let target = RECT {
+            left: 0,
+            top: 0,
+            right: ow as i32,
+            bottom: oh as i32,
+        };
+        video.VideoProcessorSetStreamSourceRect(&processor, 0, true, Some(&source));
+        video.VideoProcessorSetStreamDestRect(&processor, 0, true, Some(&target));
+        video.VideoProcessorSetOutputTargetRect(&processor, true, Some(&target));
+
+        let texture = |w: u32,
+                       h: u32,
+                       format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
+                       bind: D3D11_BIND_FLAG|
+         -> Result<ID3D11Texture2D, String> {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: w,
+                Height: h,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: format,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: bind.0 as u32,
+                CPUAccessFlags: 0,
+                MiscFlags: 0,
+            };
+            let mut t = None;
+            unsafe { device.CreateTexture2D(&desc, None, Some(&mut t)) }
+                .map_err(context_err("CreateTexture2D"))?;
+            t.ok_or_else(|| "CreateTexture2D returned nothing".to_string())
+        };
+        let input = texture(
+            iw,
+            ih,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+            D3D11_BIND_FLAG(D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0),
+        )?;
+        let mut input_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+            FourCC: 0,
+            ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+            ..Default::default()
+        };
+        input_desc.Anonymous.Texture2D = D3D11_TEX2D_VPIV {
+            MipSlice: 0,
+            ArraySlice: 0,
+        };
+        let mut input_view = None;
+        video_device
+            .CreateVideoProcessorInputView(&input, &enumerator, &input_desc, Some(&mut input_view))
+            .map_err(context_err("CreateVideoProcessorInputView"))?;
+        let input_view = input_view.ok_or("CreateVideoProcessorInputView returned nothing")?;
+        let mut output_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+            ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+            ..Default::default()
+        };
+        output_desc.Anonymous.Texture2D = D3D11_TEX2D_VPOV { MipSlice: 0 };
+        let mut outputs = Vec::new();
+        for _ in 0..8 {
+            let t = texture(ow, oh, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET)?;
+            let mut view = None;
+            video_device
+                .CreateVideoProcessorOutputView(&t, &enumerator, &output_desc, Some(&mut view))
+                .map_err(context_err("CreateVideoProcessorOutputView"))?;
+            outputs.push((
+                t,
+                view.ok_or("CreateVideoProcessorOutputView returned nothing")?,
+            ));
+        }
+        Ok(Self {
+            context: context.clone(),
+            video,
+            processor,
+            input,
+            input_view,
+            outputs,
+            next: 0,
+        })
+    }
+
+    /// Converts one captured frame; returns the NV12 texture holding it.
+    unsafe fn convert(&mut self, frame: &ID3D11Texture2D) -> Result<ID3D11Texture2D, String> {
+        self.context.CopyResource(&self.input, frame);
+        let slot = self.next;
+        self.next = (self.next + 1) % self.outputs.len();
+        let mut stream = D3D11_VIDEO_PROCESSOR_STREAM {
+            Enable: true.into(),
+            pInputSurface: ManuallyDrop::new(Some(self.input_view.clone())),
+            ..Default::default()
+        };
+        let result = self.video.VideoProcessorBlt(
+            &self.processor,
+            &self.outputs[slot].1,
+            0,
+            std::slice::from_ref(&stream),
+        );
+        ManuallyDrop::drop(&mut stream.pInputSurface);
+        result.map_err(context_err("VideoProcessorBlt"))?;
+        Ok(self.outputs[slot].0.clone())
+    }
+}
+
+fn context_err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
+    move |e| format!("{what}: {e}")
+}
+
+unsafe fn set_size(
+    attributes: &IMFMediaType,
+    key: &windows::core::GUID,
+    a: u32,
+    b: u32,
+) -> windows::core::Result<()> {
+    attributes.SetUINT64(key, ((a as u64) << 32) | b as u64)
+}
+
+/// H.264 video type shared by the encoder output and the MP4 writer.
+unsafe fn h264_type(params: VideoParams) -> windows::core::Result<IMFMediaType> {
+    let t = MFCreateMediaType()?;
+    t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+    t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
+    t.SetUINT32(&MF_MT_AVG_BITRATE, params.bitrate)?;
+    set_size(&t, &MF_MT_FRAME_SIZE, params.width, params.height)?;
+    set_size(&t, &MF_MT_FRAME_RATE, params.fps, 1)?;
+    set_size(&t, &MF_MT_PIXEL_ASPECT_RATIO, 1, 1)?;
+    t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+    t.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
+    t.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+    t.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
+    t.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
+    t.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
+    Ok(t)
+}
+
+/// The GPU's H.264 encoder, driven through its asynchronous event interface.
+struct Encoder {
+    transform: IMFTransform,
+    events: IMFMediaEventGenerator,
+    _manager: IMFDXGIDeviceManager,
+    fps: u32,
+}
+impl Encoder {
+    unsafe fn new(device: &ID3D11Device, params: VideoParams) -> Result<Self, String> {
+        startup_media_foundation();
+        let input_info = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Video,
+            guidSubtype: MFVideoFormat_NV12,
+        };
+        let output_info = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Video,
+            guidSubtype: MFVideoFormat_H264,
+        };
+        let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
+        let mut count = 0u32;
+        MFTEnumEx(
+            MFT_CATEGORY_VIDEO_ENCODER,
+            MFT_ENUM_FLAG(MFT_ENUM_FLAG_HARDWARE.0 | MFT_ENUM_FLAG_SORTANDFILTER.0),
+            Some(&input_info),
+            Some(&output_info),
+            &mut list,
+            &mut count,
+        )
+        .map_err(context_err("MFTEnumEx"))?;
+        let mut activates = Vec::new();
+        if !list.is_null() {
+            for i in 0..count as usize {
+                activates.push(std::ptr::read(list.add(i)));
+            }
+            CoTaskMemFree(Some(list as _));
+        }
+        let mut last = String::from("no hardware H.264 encoder was found on this PC");
+        for activate in activates.into_iter().flatten() {
+            match Self::open(&activate, device, params) {
+                Ok(encoder) => return Ok(encoder),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    unsafe fn open(
+        activate: &IMFActivate,
+        device: &ID3D11Device,
+        params: VideoParams,
+    ) -> Result<Self, String> {
+        let transform: IMFTransform = activate
+            .ActivateObject()
+            .map_err(context_err("ActivateObject"))?;
+        let attributes = transform
+            .GetAttributes()
+            .map_err(context_err("GetAttributes"))?;
+        attributes
+            .SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)
+            .map_err(context_err("MF_TRANSFORM_ASYNC_UNLOCK"))?;
+        let _ = attributes.SetUINT32(&MF_LOW_LATENCY, 1);
+        let events: IMFMediaEventGenerator = transform
+            .cast()
+            .map_err(context_err("IMFMediaEventGenerator"))?;
+        let mut token = 0u32;
+        let mut manager = None;
+        MFCreateDXGIDeviceManager(&mut token, &mut manager)
+            .map_err(context_err("MFCreateDXGIDeviceManager"))?;
+        let manager = manager.ok_or("MFCreateDXGIDeviceManager returned nothing")?;
+        manager
+            .ResetDevice(device, token)
+            .map_err(context_err("ResetDevice"))?;
+        transform
+            .ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager.as_raw() as usize)
+            .map_err(context_err("MFT_MESSAGE_SET_D3D_MANAGER"))?;
+        if let Ok(api) = transform.cast::<ICodecAPI>() {
+            let mode = VARIANT::from(eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32);
+            let _ = api.SetValue(&CODECAPI_AVEncCommonRateControlMode, &mode);
+            let rate = VARIANT::from(params.bitrate);
+            let _ = api.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &rate);
+            // A keyframe every second keeps saved clips close to the asked length.
+            let gop = VARIANT::from(params.fps);
+            let _ = api.SetValue(&CODECAPI_AVEncMPVGOPSize, &gop);
+        }
+        let output = h264_type(params).map_err(context_err("output type"))?;
+        transform
+            .SetOutputType(0, &output, 0)
+            .map_err(context_err("SetOutputType"))?;
+        let input = MFCreateMediaType().map_err(context_err("MFCreateMediaType"))?;
+        (|| -> windows::core::Result<()> {
+            unsafe {
+                input.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+                input.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)?;
+                set_size(&input, &MF_MT_FRAME_SIZE, params.width, params.height)?;
+                set_size(&input, &MF_MT_FRAME_RATE, params.fps, 1)?;
+                set_size(&input, &MF_MT_PIXEL_ASPECT_RATIO, 1, 1)?;
+                input.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+                input.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+                input.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
+                Ok(())
+            }
+        })()
+        .map_err(context_err("input type"))?;
+        transform
+            .SetInputType(0, &input, 0)
+            .map_err(context_err("SetInputType"))?;
+        transform
+            .ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)
+            .map_err(context_err("BEGIN_STREAMING"))?;
+        transform
+            .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
+            .map_err(context_err("START_OF_STREAM"))?;
+        Ok(Self {
+            transform,
+            events,
+            _manager: manager,
+            fps: params.fps,
+        })
+    }
+
+    /// Next encoder event without blocking: Some(true) = wants input,
+    /// Some(false) = has output.
+    unsafe fn poll(&self) -> Result<Option<bool>, String> {
+        match self.events.GetEvent(MF_EVENT_FLAG_NO_WAIT) {
+            Ok(event) => {
+                let kind = event.GetType().map_err(context_err("GetType"))?;
+                Ok(if kind == METransformNeedInput.0 as u32 {
+                    Some(true)
+                } else if kind == METransformHaveOutput.0 as u32 {
+                    Some(false)
+                } else {
+                    None
+                })
+            }
+            Err(e) if e.code() == MF_E_NO_EVENTS_AVAILABLE => Ok(None),
+            Err(e) => Err(format!("GetEvent: {e}")),
+        }
+    }
+
+    unsafe fn submit(&self, texture: &ID3D11Texture2D, time: i64) -> Result<(), String> {
+        let buffer = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, texture, 0, false)
+            .map_err(context_err("MFCreateDXGISurfaceBuffer"))?;
+        let sample = MFCreateSample().map_err(context_err("MFCreateSample"))?;
+        sample
+            .AddBuffer(&buffer)
+            .map_err(context_err("AddBuffer"))?;
+        sample
+            .SetSampleTime(time)
+            .map_err(context_err("SetSampleTime"))?;
+        sample
+            .SetSampleDuration(store::TICKS_PER_SECOND / self.fps as i64)
+            .map_err(context_err("SetSampleDuration"))?;
+        self.transform
+            .ProcessInput(0, &sample, 0)
+            .map_err(context_err("ProcessInput"))
+    }
+
+    unsafe fn pull(&self) -> Result<Option<Record>, String> {
+        let info = self
+            .transform
+            .GetOutputStreamInfo(0)
+            .map_err(context_err("GetOutputStreamInfo"))?;
+        let provides = info.dwFlags
+            & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0)
+                as u32
+            != 0;
+        let own = if provides {
+            None
+        } else {
+            let sample = MFCreateSample().map_err(context_err("MFCreateSample"))?;
+            let buffer = MFCreateMemoryBuffer(info.cbSize.max(1 << 20))
+                .map_err(context_err("MFCreateMemoryBuffer"))?;
+            sample
+                .AddBuffer(&buffer)
+                .map_err(context_err("AddBuffer"))?;
+            Some(sample)
+        };
+        let mut output = [MFT_OUTPUT_DATA_BUFFER {
+            dwStreamID: 0,
+            pSample: ManuallyDrop::new(own),
+            dwStatus: 0,
+            pEvents: ManuallyDrop::new(None),
+        }];
+        let mut status = 0u32;
+        let result = self.transform.ProcessOutput(0, &mut output, &mut status);
+        let sample = ManuallyDrop::take(&mut output[0].pSample);
+        drop(ManuallyDrop::take(&mut output[0].pEvents));
+        match result {
+            Ok(()) => {}
+            Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
+                let t = self
+                    .transform
+                    .GetOutputAvailableType(0, 0)
+                    .map_err(context_err("GetOutputAvailableType"))?;
+                self.transform
+                    .SetOutputType(0, &t, 0)
+                    .map_err(context_err("SetOutputType"))?;
+                return Ok(None);
+            }
+            Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
+            Err(e) => return Err(format!("ProcessOutput: {e}")),
+        }
+        let Some(sample) = sample else {
+            return Ok(None);
+        };
+        let time = sample
+            .GetSampleTime()
+            .map_err(context_err("GetSampleTime"))?;
+        let duration = sample
+            .GetSampleDuration()
+            .unwrap_or(store::TICKS_PER_SECOND / self.fps as i64);
+        let key = sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0;
+        let buffer = sample
+            .ConvertToContiguousBuffer()
+            .map_err(context_err("ConvertToContiguousBuffer"))?;
+        let mut data = std::ptr::null_mut();
+        let mut length = 0u32;
+        buffer
+            .Lock(&mut data, None, Some(&mut length))
+            .map_err(context_err("Lock"))?;
+        let bytes = std::slice::from_raw_parts(data, length as usize).to_vec();
+        let _ = buffer.Unlock();
+        Ok(Some(Record {
+            kind: Kind::Video,
+            time,
+            duration,
+            key,
+            data: bytes,
+        }))
+    }
+}
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self
+                .transform
+                .ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+            let _ = self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+        }
+    }
+}
+
+/// Records the monitor the game is on until the session ends, the game moves to
+/// another monitor or the screen's resolution changes.
+unsafe fn record_video() -> Result<(), String> {
+    let window = capture::foreground();
+    let monitor: HMONITOR = capture::monitor_of(window);
+    let device = capture::create_device_with(D3D11_CREATE_DEVICE_VIDEO_SUPPORT)?;
+    if let Ok(multithread) = device.context.cast::<ID3D11Multithread>() {
+        let _ = multithread.SetMultithreadProtected(true);
+    }
+    let item = capture::monitor_item(monitor)?;
+    let size = item.Size().map_err(context_err("Size"))?;
+    let (iw, ih) = (size.Width.max(2) as u32, size.Height.max(2) as u32);
+    let (ow, oh) = store::output_size(iw, ih);
+    let params = VideoParams {
+        width: ow,
+        height: oh,
+        fps: FPS,
+        bitrate: store::bitrate_for(ow, oh, FPS),
+    };
+    let mut converter = Converter::new(&device.device, &device.context, (iw, ih), (ow, oh))?;
+    let encoder = Encoder::new(&device.device, params)?;
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
+        &device.winrt,
+        DirectXPixelFormat::B8G8R8A8UIntNormalized,
+        2,
+        size,
+    )
+    .map_err(context_err("CreateFreeThreaded"))?;
+    let session = pool
+        .CreateCaptureSession(&item)
+        .map_err(context_err("CreateCaptureSession"))?;
+    let _ = session.SetIsCursorCaptureEnabled(false);
+    let _ = session.SetIsBorderRequired(false);
+    session
+        .StartCapture()
+        .map_err(context_err("StartCapture"))?;
+    if let Ok(mut r) = RING.lock() {
+        if let Some(r) = r.as_mut() {
+            r.open(params, now());
+        }
+    }
+    if let Ok(mut e) = LAST_ERROR.lock() {
+        *e = None;
+    }
+    RECORDING.store(true, Ordering::Release);
+
+    let interval = store::TICKS_PER_SECOND / FPS as i64;
+    let mut wants_input = 0u32;
+    let mut last_time = i64::MIN;
+    let mut last_frame: Option<ID3D11Texture2D> = None;
+    let mut checked = Instant::now();
+    let result = loop {
+        if !wanted() {
+            break Ok(());
+        }
+        if checked.elapsed() >= Duration::from_secs(2) {
+            checked = Instant::now();
+            if capture::monitor_of(capture::foreground()) != monitor {
+                break Ok(());
+            }
+        }
+        let mut busy = false;
+        match encoder.poll() {
+            Ok(Some(true)) => {
+                wants_input += 1;
+                busy = true;
+            }
+            Ok(Some(false)) => {
+                busy = true;
+                match encoder.pull() {
+                    Ok(Some(record)) => write(&record),
+                    Ok(None) => {}
+                    Err(e) => break Err(e),
+                }
+            }
+            Ok(None) => {}
+            Err(e) => break Err(e),
+        }
+        if wants_input > 0 {
+            // Keep only the newest frame that is waiting.
+            let mut newest = None;
+            while let Ok(frame) = pool.TryGetNextFrame() {
+                newest = Some(frame);
+            }
+            if let Some(frame) = newest {
+                busy = true;
+                if frame.ContentSize().map(|s| (s.Width, s.Height)).ok()
+                    != Some((size.Width, size.Height))
+                {
+                    let _ = frame.Close();
+                    break Ok(());
+                }
+                let time = frame
+                    .SystemRelativeTime()
+                    .map(|t| t.Duration)
+                    .unwrap_or_else(|_| now());
+                if time - last_time >= interval * 9 / 10 {
+                    let texture: Result<ID3D11Texture2D, String> = frame
+                        .Surface()
+                        .and_then(|s| s.cast::<windows::Win32::System::WinRT::Direct3D11::IDirect3DDxgiInterfaceAccess>())
+                        .and_then(|a| unsafe { a.GetInterface() })
+                        .map_err(context_err("frame surface"));
+                    let converted = texture.and_then(|t| converter.convert(&t));
+                    match converted {
+                        Ok(nv12) => {
+                            if let Err(e) = encoder.submit(&nv12, time) {
+                                let _ = frame.Close();
+                                break Err(e);
+                            }
+                            wants_input -= 1;
+                            last_time = time;
+                            last_frame = Some(nv12);
+                        }
+                        Err(e) => {
+                            let _ = frame.Close();
+                            break Err(e);
+                        }
+                    }
+                }
+                let _ = frame.Close();
+            } else if let Some(nv12) = &last_frame {
+                // Nothing changed on screen: repeat the last frame twice a second
+                // so clips keep a steady clock and regular keyframes.
+                let t = now();
+                if t - last_time >= store::TICKS_PER_SECOND / 2 {
+                    if let Err(e) = encoder.submit(nv12, t) {
+                        break Err(e);
+                    }
+                    wants_input -= 1;
+                    last_time = t;
+                    busy = true;
+                }
+            }
+        }
+        if !busy {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let _ = session.Close();
+    let _ = pool.Close();
+    drop(encoder);
+    result
+}
+
+/// Records the default playback device ("what you hear").
+unsafe fn record_audio() -> Result<(), String> {
+    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        .map_err(context_err("MMDeviceEnumerator"))?;
+    let device = enumerator
+        .GetDefaultAudioEndpoint(eRender, eConsole)
+        .map_err(context_err("GetDefaultAudioEndpoint"))?;
+    let client: IAudioClient = device
+        .Activate(CLSCTX_ALL, None)
+        .map_err(context_err("Activate IAudioClient"))?;
+    let format = client.GetMixFormat().map_err(context_err("GetMixFormat"))?;
+    let wave: WAVEFORMATEX = std::ptr::read_unaligned(format);
+    let tag = wave.wFormatTag as u32;
+    let float = if tag == 3 {
+        true
+    } else if tag == 0xFFFE {
+        let ext: WAVEFORMATEXTENSIBLE =
+            std::ptr::read_unaligned(format as *const WAVEFORMATEXTENSIBLE);
+        let sub = ext.SubFormat;
+        sub == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+    } else {
+        false
+    };
+    let bits = wave.wBitsPerSample;
+    let channels = wave.nChannels as usize;
+    let rate = wave.nSamplesPerSec;
+    let block = wave.nBlockAlign as usize;
+    let init = client.Initialize(
+        AUDCLNT_SHAREMODE_SHARED,
+        AUDCLNT_STREAMFLAGS_LOOPBACK,
+        2_000_000,
+        0,
+        format,
+        None,
+    );
+    CoTaskMemFree(Some(format as _));
+    init.map_err(context_err("IAudioClient::Initialize"))?;
+    if !((float && bits == 32) || (!float && bits == 16)) {
+        return Err(format!("unsupported sound format ({bits}-bit)"));
+    }
+    let capture: IAudioCaptureClient = client.GetService().map_err(context_err("GetService"))?;
+    client.Start().map_err(context_err("IAudioClient::Start"))?;
+    let mut converter = store::Converter::new(rate, channels, float);
+    let mut timeline = store::AudioTimeline::default();
+    let store_pcm = |time: i64, pcm: Vec<u8>| {
+        if pcm.is_empty() {
+            return;
+        }
+        write(&Record {
+            kind: Kind::Audio,
+            time,
+            duration: store::AudioTimeline::frames_to_ticks(
+                pcm.len() / store::AudioTimeline::FRAME_BYTES,
+            ),
+            key: false,
+            data: pcm,
+        });
+    };
+    let result = loop {
+        if !wanted() {
+            break Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        loop {
+            let pending = match capture.GetNextPacketSize() {
+                Ok(n) => n,
+                Err(e) => return Err(format!("GetNextPacketSize: {e}")),
+            };
+            if pending == 0 {
+                break;
+            }
+            let mut data = std::ptr::null_mut();
+            let mut frames = 0u32;
+            let mut flags = 0u32;
+            let mut qpc = 0u64;
+            capture
+                .GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc))
+                .map_err(context_err("GetBuffer"))?;
+            let bytes = frames as usize * block;
+            let pcm = if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
+                converter.convert(&vec![0u8; bytes])
+            } else {
+                converter.convert(std::slice::from_raw_parts(data, bytes))
+            };
+            let _ = capture.ReleaseBuffer(frames);
+            for (time, piece) in timeline.place(qpc as i64, &pcm) {
+                store_pcm(time, piece);
+            }
+        }
+        // Silence while nothing plays, half a second behind so late packets fit.
+        if let Some((time, pcm)) = timeline.fill_until(now() - store::TICKS_PER_SECOND / 2) {
+            store_pcm(time, pcm);
+        }
+    };
+    let _ = client.Stop();
+    result
+}
+
+/// Seconds of gameplay currently buffered.
+pub fn buffered_seconds() -> u32 {
+    let Ok(r) = RING.lock() else { return 0 };
+    let Some(r) = r.as_ref() else { return 0 };
+    let start = r
+        .chunks
+        .front()
+        .map(|c| c.start)
+        .or(r.writer.as_ref().map(|w| w.start));
+    let end = r
+        .writer
+        .as_ref()
+        .map(|w| w.end)
+        .or(r.chunks.back().map(|c| c.end));
+    match (start, end) {
+        (Some(s), Some(e)) if e > s => ((e - s) / store::TICKS_PER_SECOND) as u32,
+        _ => 0,
+    }
+}
+
+/// Writes the last `seconds` of gameplay to an MP4 file.
+pub fn save(seconds: u32, window: isize, folder: &str) -> Result<PathBuf, String> {
+    let end = now();
+    let start = end - seconds as i64 * store::TICKS_PER_SECOND;
+    // Close the chunk being written so everything up to now is on disk.
+    let chunks: Vec<store::Chunk> = {
+        let mut r = RING.lock().map_err(|_| "recorder state is unavailable")?;
+        let r = r.as_mut().ok_or("the recorder is not running")?;
+        if let Some(params) = r.writer.as_ref().map(|w| w.params) {
+            r.open(params, end);
+        }
+        r.chunks.iter().cloned().collect()
+    };
+    let selected = store::select_chunks(&chunks, start, end);
+    if selected.is_empty() {
+        return Err("Nothing has been recorded yet.".into());
+    }
+    let params = selected[0].params;
+    // Pass 1: keyframe times, and the stream header from the first usable one.
+    let mut keys = Vec::new();
+    for chunk in &selected {
+        let mut reader = store::ChunkReader::open(&chunk.path).map_err(|e| e.to_string())?;
+        while let Some(r) = reader.next(false) {
+            if r.kind == Kind::Video && r.key && r.time <= end {
+                keys.push(r.time);
+            }
+        }
+    }
+    let first =
+        store::clip_start(&keys, start).ok_or("No complete video frame is buffered yet.")?;
+    let mut header = None;
+    'find: for chunk in &selected {
+        let mut reader = store::ChunkReader::open(&chunk.path).map_err(|e| e.to_string())?;
+        while let Some(r) = reader.next(true) {
+            if r.kind == Kind::Video && r.key && r.time >= first {
+                header = store::sequence_header(&r.data);
+                break 'find;
+            }
+        }
+    }
+    let target = capture::target_for(window);
+    let path = capture::output_path(&capture::video_root(folder), &target, "mp4");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    startup_media_foundation();
+    unsafe { mux(&path, params, header.as_deref(), &selected, first, end) }.map_err(|e| {
+        let _ = std::fs::remove_file(&path);
+        e
+    })?;
+    Ok(path)
+}
+
+unsafe fn mux(
+    path: &std::path::Path,
+    params: VideoParams,
+    header: Option<&[u8]>,
+    chunks: &[store::Chunk],
+    first: i64,
+    end: i64,
+) -> Result<(), String> {
+    let attributes = {
+        let mut a = None;
+        MFCreateAttributes(&mut a, 3).map_err(context_err("MFCreateAttributes"))?;
+        a.ok_or("MFCreateAttributes returned nothing")?
+    };
+    let _ = attributes.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4);
+    let _ = attributes.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1);
+    let _ = attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1);
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let writer = MFCreateSinkWriterFromURL(PCWSTR(wide.as_ptr()), None, &attributes)
+        .map_err(context_err("MFCreateSinkWriterFromURL"))?;
+
+    let video = h264_type(params).map_err(context_err("video type"))?;
+    if let Some(header) = header {
+        let _ = video.SetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, header);
+    }
+    let video_stream = writer
+        .AddStream(&video)
+        .map_err(context_err("AddStream video"))?;
+    writer
+        .SetInputMediaType(video_stream, &video, None)
+        .map_err(context_err("SetInputMediaType video"))?;
+
+    let (rate, channels) = (store::AUDIO_RATE, store::AUDIO_CHANNELS);
+    let aac = MFCreateMediaType().map_err(context_err("MFCreateMediaType"))?;
+    let pcm = MFCreateMediaType().map_err(context_err("MFCreateMediaType"))?;
+    (|| -> windows::core::Result<()> {
+        unsafe {
+            aac.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+            aac.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)?;
+            aac.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)?;
+            aac.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels)?;
+            aac.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+            aac.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24_000)?;
+            pcm.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+            pcm.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * 4)?;
+            pcm.SetUINT32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1)?;
+            Ok(())
+        }
+    })()
+    .map_err(context_err("audio type"))?;
+    let audio_stream = writer
+        .AddStream(&aac)
+        .map_err(context_err("AddStream audio"))?;
+    writer
+        .SetInputMediaType(audio_stream, &pcm, None)
+        .map_err(context_err("SetInputMediaType audio"))?;
+    writer.BeginWriting().map_err(context_err("BeginWriting"))?;
+
+    let mut wrote_video = false;
+    for chunk in chunks {
+        let mut reader = store::ChunkReader::open(&chunk.path).map_err(|e| e.to_string())?;
+        while let Some(r) = reader.next(true) {
+            if r.time < first || r.time > end {
+                continue;
+            }
+            if r.kind == Kind::Video && !wrote_video && !r.key {
+                continue;
+            }
+            let buffer = MFCreateMemoryBuffer(r.data.len().max(1) as u32)
+                .map_err(context_err("MFCreateMemoryBuffer"))?;
+            let mut ptr = std::ptr::null_mut();
+            buffer
+                .Lock(&mut ptr, None, None)
+                .map_err(context_err("Lock"))?;
+            std::ptr::copy_nonoverlapping(r.data.as_ptr(), ptr, r.data.len());
+            let _ = buffer.Unlock();
+            buffer
+                .SetCurrentLength(r.data.len() as u32)
+                .map_err(context_err("SetCurrentLength"))?;
+            let sample = MFCreateSample().map_err(context_err("MFCreateSample"))?;
+            sample
+                .AddBuffer(&buffer)
+                .map_err(context_err("AddBuffer"))?;
+            sample
+                .SetSampleTime(r.time - first)
+                .map_err(context_err("SetSampleTime"))?;
+            sample
+                .SetSampleDuration(r.duration.max(1))
+                .map_err(context_err("SetSampleDuration"))?;
+            let stream = match r.kind {
+                Kind::Video => {
+                    if r.key {
+                        let _ = sample.SetUINT32(&MFSampleExtension_CleanPoint, 1);
+                    }
+                    wrote_video = true;
+                    video_stream
+                }
+                Kind::Audio => audio_stream,
+            };
+            writer
+                .WriteSample(stream, &sample)
+                .map_err(context_err("WriteSample"))?;
+        }
+    }
+    if !wrote_video {
+        return Err("No video was buffered for that time.".into());
+    }
+    writer.Finalize().map_err(context_err("Finalize"))
+}

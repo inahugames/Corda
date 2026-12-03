@@ -46,6 +46,8 @@ mod opus;
 mod opus;
 mod output;
 mod persistence;
+mod replay;
+mod replay_store;
 mod report;
 mod restart;
 mod share;
@@ -226,6 +228,7 @@ fn cli() -> Result<(), String> {
     let path = config::Config::path();
     let cfg = config::Config::load(&path)?;
     share_overlay::start();
+    replay::start(cfg.replay_settings());
     if command == "gui" || command == "tray" {
         return gui::run(cfg, path, recovery.err(), command == "tray");
     }

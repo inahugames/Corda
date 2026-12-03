@@ -202,6 +202,12 @@ mod platform {
     }
 
     pub fn create_device() -> Result<Device, String> {
+        create_device_with(windows::Win32::Graphics::Direct3D11::D3D11_CREATE_DEVICE_FLAG(0))
+    }
+
+    pub fn create_device_with(
+        extra: windows::Win32::Graphics::Direct3D11::D3D11_CREATE_DEVICE_FLAG,
+    ) -> Result<Device, String> {
         unsafe {
             let _ = RoInitialize(RO_INIT_MULTITHREADED);
             let mut device = None;
@@ -210,7 +216,7 @@ mod platform {
                 None,
                 D3D_DRIVER_TYPE_HARDWARE,
                 HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT | extra,
                 None,
                 D3D11_SDK_VERSION,
                 Some(&mut device),

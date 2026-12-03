@@ -131,6 +131,10 @@ pub struct Config {
     pub share_touchpad_create: bool,
     /// Capture folder; empty uses Pictures\OpenDS and Videos\OpenDS.
     pub share_folder: String,
+    /// Keep the last minutes of gameplay for "Recent gameplay".
+    pub share_replay: bool,
+    /// Length of that buffer in minutes: 1, 5, 15, 30 or 60.
+    pub share_replay_minutes: u32,
 }
 
 impl Default for Config {
@@ -179,6 +183,8 @@ impl Default for Config {
             share_enabled: true,
             share_touchpad_create: false,
             share_folder: String::new(),
+            share_replay: true,
+            share_replay_minutes: 5,
         }
     }
 }
@@ -223,6 +229,9 @@ impl Config {
         if ![15, 30, 60].contains(&self.monitor_fps) {
             self.monitor_fps = 60;
         }
+        if !crate::replay_store::BUFFER_MINUTES.contains(&self.share_replay_minutes) {
+            self.share_replay_minutes = 5;
+        }
         if ![30, 60, 120, 300, 600, 900].contains(&self.monitor_seconds) {
             self.monitor_seconds = 60;
         }
@@ -233,6 +242,13 @@ impl Config {
             enabled: self.share_enabled,
             touchpad_create: self.share_touchpad_create,
             folder: self.share_folder.clone(),
+        }
+    }
+
+    pub fn replay_settings(&self) -> crate::replay::Settings {
+        crate::replay::Settings {
+            enabled: self.share_replay,
+            minutes: self.share_replay_minutes,
         }
     }
 
@@ -421,6 +437,8 @@ impl Config {
                 "share_enabled" => boolean!(share_enabled),
                 "share_touchpad_create" => boolean!(share_touchpad_create),
                 "share_folder" => cfg.share_folder = value.to_owned(),
+                "share_replay" => boolean!(share_replay),
+                "share_replay_minutes" => number!(share_replay_minutes),
                 _ => {}
             }
         }
@@ -499,7 +517,9 @@ impl Config {
             monitor_seconds,
             share_enabled,
             share_touchpad_create,
-            share_folder
+            share_folder,
+            share_replay,
+            share_replay_minutes
         );
         if [
             &self.device_path,
