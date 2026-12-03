@@ -9,8 +9,9 @@
 //! Windows.Graphics.Capture and WASAPI timestamp with).
 use std::{
     fs::File,
-    io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
-    path::{Path, PathBuf},
+    io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write},
+    path::PathBuf,
+    sync::Arc,
 };
 
 pub const TICKS_PER_SECOND: i64 = 10_000_000;
@@ -20,6 +21,8 @@ pub const AUDIO_RATE: u32 = 48_000;
 pub const AUDIO_CHANNELS: u32 = 2;
 const MAGIC: &[u8; 8] = b"ODSREPL1";
 
+/// Buffers up to this many minutes stay in memory; longer ones go to disk.
+pub const MEMORY_MINUTES: u32 = 15;
 /// Buffer lengths offered in settings, in minutes.
 pub const BUFFER_MINUTES: [u32; 5] = [1, 5, 15, 30, 60];
 /// "Save the last …" choices, in seconds.
@@ -77,51 +80,86 @@ pub fn output_size(width: u32, height: u32) -> (u32, u32) {
     ((w & !1).max(2), (h & !1).max(2))
 }
 
-/// About 0.12 bits per pixel per frame: ~15 Mbit/s for 1080p60.
+/// About 0.08 bits per pixel per frame: ~10 Mbit/s for 1080p60.
 pub fn bitrate_for(width: u32, height: u32, fps: u32) -> u32 {
-    let bits = width as u64 * height as u64 * fps as u64 * 12 / 100;
+    let bits = width as u64 * height as u64 * fps as u64 * 8 / 100;
     bits.clamp(2_000_000, 40_000_000) as u32
 }
 
+/// Where a chunk's bytes live.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Storage {
+    Memory(Arc<Vec<u8>>),
+    File(PathBuf),
+}
+
+enum Sink {
+    Memory(Vec<u8>),
+    File(PathBuf, BufWriter<File>),
+}
+impl Sink {
+    fn out(&mut self) -> &mut dyn Write {
+        match self {
+            Sink::Memory(v) => v,
+            Sink::File(_, f) => f,
+        }
+    }
+}
+
 pub struct ChunkWriter {
-    pub path: PathBuf,
     pub params: VideoParams,
     pub start: i64,
     pub end: i64,
-    out: BufWriter<File>,
+    sink: Sink,
 }
 
 impl ChunkWriter {
-    pub fn create(path: PathBuf, params: VideoParams, start: i64) -> std::io::Result<Self> {
-        let mut out = BufWriter::with_capacity(1 << 20, File::create(&path)?);
+    /// `path: None` keeps the chunk in memory.
+    pub fn create(path: Option<PathBuf>, params: VideoParams, start: i64) -> std::io::Result<Self> {
+        let mut sink = match path {
+            None => Sink::Memory(Vec::with_capacity(16 << 20)),
+            Some(path) => {
+                let file = BufWriter::with_capacity(1 << 20, File::create(&path)?);
+                Sink::File(path, file)
+            }
+        };
+        let out = sink.out();
         out.write_all(MAGIC)?;
         for v in [params.width, params.height, params.fps, params.bitrate] {
             out.write_all(&v.to_le_bytes())?;
         }
         Ok(Self {
-            path,
             params,
             start,
             end: start,
-            out,
+            sink,
         })
     }
 
     pub fn write(&mut self, record: &Record) -> std::io::Result<()> {
-        self.out.write_all(&[record.kind as u8, record.key as u8])?;
-        self.out.write_all(&record.time.to_le_bytes())?;
-        self.out.write_all(&record.duration.to_le_bytes())?;
-        self.out
-            .write_all(&(record.data.len() as u32).to_le_bytes())?;
-        self.out.write_all(&record.data)?;
+        let out = self.sink.out();
+        out.write_all(&[record.kind as u8, record.key as u8])?;
+        out.write_all(&record.time.to_le_bytes())?;
+        out.write_all(&record.duration.to_le_bytes())?;
+        out.write_all(&(record.data.len() as u32).to_le_bytes())?;
+        out.write_all(&record.data)?;
         self.end = self.end.max(record.time + record.duration);
         Ok(())
     }
 
-    pub fn finish(mut self) -> std::io::Result<Chunk> {
-        self.out.flush()?;
+    pub fn finish(self) -> std::io::Result<Chunk> {
+        let storage = match self.sink {
+            Sink::Memory(mut v) => {
+                v.shrink_to_fit();
+                Storage::Memory(Arc::new(v))
+            }
+            Sink::File(path, mut f) => {
+                f.flush()?;
+                Storage::File(path)
+            }
+        };
         Ok(Chunk {
-            path: self.path,
+            storage,
             params: self.params,
             start: self.start,
             end: self.end,
@@ -129,23 +167,35 @@ impl ChunkWriter {
     }
 }
 
-/// A closed chunk file.
+/// A closed chunk.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chunk {
-    pub path: PathBuf,
+    pub storage: Storage,
     pub params: VideoParams,
     pub start: i64,
     pub end: i64,
 }
 
+struct Shared(Arc<Vec<u8>>);
+impl AsRef<[u8]> for Shared {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+trait Input: Read + Seek + Send {}
+impl<T: Read + Seek + Send> Input for T {}
+
 /// Reads records one by one. `data` is skipped unless `with_data`.
 pub struct ChunkReader {
-    input: BufReader<File>,
+    input: Box<dyn Input>,
     pub params: VideoParams,
 }
 impl ChunkReader {
-    pub fn open(path: &Path) -> std::io::Result<Self> {
-        let mut input = BufReader::with_capacity(1 << 20, File::open(path)?);
+    pub fn open(storage: &Storage) -> std::io::Result<Self> {
+        let mut input: Box<dyn Input> = match storage {
+            Storage::Memory(v) => Box::new(Cursor::new(Shared(v.clone()))),
+            Storage::File(path) => Box::new(BufReader::with_capacity(1 << 20, File::open(path)?)),
+        };
         let mut magic = [0u8; 8];
         input.read_exact(&mut magic)?;
         if &magic != MAGIC {
@@ -427,41 +477,45 @@ mod tests {
         assert_eq!(choices_for(60).len(), 7);
         assert_eq!(save_label(15), "Save last 15 seconds");
         assert_eq!(save_label(300), "Save last 5 minutes");
-        assert!(bitrate_for(1920, 1080, 60) > 10_000_000);
+        assert_eq!(bitrate_for(1920, 1080, 60) / 100_000, 99);
     }
 
     #[test]
     fn chunk_round_trip() {
         let path = std::env::temp_dir().join(format!("opends-chunk-{}.bin", std::process::id()));
-        let mut w = ChunkWriter::create(path.clone(), params(), 100).unwrap();
-        let a = Record {
-            kind: Kind::Video,
-            time: 100,
-            duration: 50,
-            key: true,
-            data: vec![1, 2, 3],
-        };
-        let b = Record {
-            kind: Kind::Audio,
-            time: 120,
-            duration: 80,
-            key: false,
-            data: vec![9; 8],
-        };
-        w.write(&a).unwrap();
-        w.write(&b).unwrap();
-        let chunk = w.finish().unwrap();
-        assert_eq!((chunk.start, chunk.end), (100, 200));
-        let mut r = ChunkReader::open(&path).unwrap();
-        assert_eq!(r.params, params());
-        let first = r.next(false).unwrap();
-        assert_eq!(
-            (first.kind, first.time, first.key),
-            (Kind::Video, 100, true)
-        );
-        assert!(first.data.is_empty());
-        assert_eq!(r.next(true).unwrap(), b);
-        assert!(r.next(true).is_none());
+        for target in [Some(path.clone()), None] {
+            let in_memory = target.is_none();
+            let mut w = ChunkWriter::create(target, params(), 100).unwrap();
+            let a = Record {
+                kind: Kind::Video,
+                time: 100,
+                duration: 50,
+                key: true,
+                data: vec![1, 2, 3],
+            };
+            let b = Record {
+                kind: Kind::Audio,
+                time: 120,
+                duration: 80,
+                key: false,
+                data: vec![9; 8],
+            };
+            w.write(&a).unwrap();
+            w.write(&b).unwrap();
+            let chunk = w.finish().unwrap();
+            assert_eq!(matches!(chunk.storage, Storage::Memory(_)), in_memory);
+            assert_eq!((chunk.start, chunk.end), (100, 200));
+            let mut r = ChunkReader::open(&chunk.storage).unwrap();
+            assert_eq!(r.params, params());
+            let first = r.next(false).unwrap();
+            assert_eq!(
+                (first.kind, first.time, first.key),
+                (Kind::Video, 100, true)
+            );
+            assert!(first.data.is_empty());
+            assert_eq!(r.next(true).unwrap(), b);
+            assert!(r.next(true).is_none());
+        }
         std::fs::remove_file(path).unwrap();
     }
 
@@ -472,7 +526,7 @@ mod tests {
             ..params()
         };
         let c = |s: i64, p: VideoParams| Chunk {
-            path: PathBuf::new(),
+            storage: Storage::File(PathBuf::new()),
             params: p,
             start: s,
             end: s + 10,

@@ -1,11 +1,11 @@
-//! "Recent gameplay": records the game's screen and the PC's sound into an
-//! on-disk ring buffer while the bridge runs, and writes the last N seconds to an
-//! MP4 on request.
+//! "Recent gameplay": records the game's screen and the PC's sound into a ring
+//! buffer while the bridge runs, and writes the last N seconds to an MP4 on
+//! request. Buffers up to 15 minutes are kept in memory; longer ones on disk.
 //!
 //! Video: Windows.Graphics.Capture → D3D11 video processor (BGRA → NV12, scaled to
 //! at most 1080 lines) → the GPU's H.264 encoder via Media Foundation.
-//! Audio: WASAPI loopback of the default output → 48 kHz stereo PCM, encoded to
-//! AAC only when a clip is saved. Everything ships with Windows 10.
+//! Audio: WASAPI loopback of the default output → 48 kHz stereo PCM → Windows'
+//! AAC encoder. Everything ships with Windows 10.
 use crate::capture;
 use crate::replay_store::{self as store, ChunkWriter, Kind, Record, VideoParams};
 use std::{
@@ -77,7 +77,9 @@ impl Ring {
     fn open(&mut self, params: VideoParams, start: i64) {
         self.retire();
         self.counter += 1;
-        let path = self.dir.join(format!("{:08}.bin", self.counter));
+        // Short buffers stay in memory; only long ones are written to disk.
+        let path = (self.minutes > store::MEMORY_MINUTES)
+            .then(|| self.dir.join(format!("{:08}.bin", self.counter)));
         match ChunkWriter::create(path, params, start) {
             Ok(w) => self.writer = Some(w),
             Err(e) => fail(format!("Could not write the gameplay buffer: {e}")),
@@ -87,7 +89,9 @@ impl Ring {
             start - (self.minutes as i64 * 60) * store::TICKS_PER_SECOND - store::CHUNK_TICKS;
         while self.chunks.front().is_some_and(|c| c.end < keep_from) {
             if let Some(old) = self.chunks.pop_front() {
-                let _ = std::fs::remove_file(old.path);
+                if let store::Storage::File(path) = old.storage {
+                    let _ = std::fs::remove_file(path);
+                }
             }
         }
     }
@@ -827,6 +831,201 @@ unsafe fn record_video() -> Result<(), String> {
     result
 }
 
+/// AudioSpecificConfig etc. from the AAC encoder, needed by the MP4 writer.
+static AAC_USER_DATA: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+/// HEAACWAVEINFO tail for 48 kHz stereo AAC-LC, used if the encoder gave none.
+const AAC_DEFAULT_USER_DATA: [u8; 14] = [0, 0, 0x29, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x11, 0x90];
+
+unsafe fn aac_type() -> windows::core::Result<IMFMediaType> {
+    let t = MFCreateMediaType()?;
+    t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+    t.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)?;
+    t.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, store::AUDIO_RATE)?;
+    t.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, store::AUDIO_CHANNELS)?;
+    t.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+    // 192 kbit/s.
+    t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24_000)?;
+    t.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)?;
+    t.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)?;
+    Ok(t)
+}
+
+unsafe fn pcm_type() -> windows::core::Result<IMFMediaType> {
+    let rate = store::AUDIO_RATE;
+    let t = MFCreateMediaType()?;
+    t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+    t.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)?;
+    t.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)?;
+    t.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, store::AUDIO_CHANNELS)?;
+    t.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+    t.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
+    t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * 4)?;
+    t.SetUINT32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1)?;
+    Ok(t)
+}
+
+/// Windows' built-in AAC encoder, so the buffer holds ~1.4 MB per minute of
+/// sound instead of ~11 MB.
+struct AacEncoder {
+    transform: IMFTransform,
+    output_size: u32,
+}
+impl AacEncoder {
+    unsafe fn new() -> Result<Self, String> {
+        startup_media_foundation();
+        let input_info = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Audio,
+            guidSubtype: MFAudioFormat_PCM,
+        };
+        let output_info = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Audio,
+            guidSubtype: MFAudioFormat_AAC,
+        };
+        let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
+        let mut count = 0u32;
+        MFTEnumEx(
+            MFT_CATEGORY_AUDIO_ENCODER,
+            MFT_ENUM_FLAG(MFT_ENUM_FLAG_SYNCMFT.0 | MFT_ENUM_FLAG_SORTANDFILTER.0),
+            Some(&input_info),
+            Some(&output_info),
+            &mut list,
+            &mut count,
+        )
+        .map_err(context_err("MFTEnumEx AAC"))?;
+        let mut activates = Vec::new();
+        if !list.is_null() {
+            for i in 0..count as usize {
+                activates.push(std::ptr::read(list.add(i)));
+            }
+            CoTaskMemFree(Some(list as _));
+        }
+        let activate = activates
+            .into_iter()
+            .flatten()
+            .next()
+            .ok_or("Windows' AAC encoder is not available")?;
+        let transform: IMFTransform = activate
+            .ActivateObject()
+            .map_err(context_err("ActivateObject AAC"))?;
+        let output = aac_type().map_err(context_err("AAC type"))?;
+        transform
+            .SetOutputType(0, &output, 0)
+            .map_err(context_err("AAC SetOutputType"))?;
+        let input = pcm_type().map_err(context_err("PCM type"))?;
+        transform
+            .SetInputType(0, &input, 0)
+            .map_err(context_err("AAC SetInputType"))?;
+        if let Ok(current) = transform.GetOutputCurrentType(0) {
+            if let Ok(size) = current.GetBlobSize(&MF_MT_USER_DATA) {
+                let mut blob = vec![0u8; size as usize];
+                if current.GetBlob(&MF_MT_USER_DATA, &mut blob, None).is_ok() {
+                    if let Ok(mut d) = AAC_USER_DATA.lock() {
+                        *d = Some(blob);
+                    }
+                }
+            }
+        }
+        let output_size = transform
+            .GetOutputStreamInfo(0)
+            .map(|i| i.cbSize)
+            .unwrap_or(0)
+            .max(8192);
+        let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+        let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+        Ok(Self {
+            transform,
+            output_size,
+        })
+    }
+
+    /// Encodes continuous 48 kHz stereo PCM starting at `time`.
+    unsafe fn encode(&self, time: i64, pcm: &[u8]) -> Result<Vec<Record>, String> {
+        let mut out = self.drain()?;
+        let buffer =
+            MFCreateMemoryBuffer(pcm.len() as u32).map_err(context_err("MFCreateMemoryBuffer"))?;
+        let mut ptr = std::ptr::null_mut();
+        buffer
+            .Lock(&mut ptr, None, None)
+            .map_err(context_err("Lock"))?;
+        std::ptr::copy_nonoverlapping(pcm.as_ptr(), ptr, pcm.len());
+        let _ = buffer.Unlock();
+        buffer
+            .SetCurrentLength(pcm.len() as u32)
+            .map_err(context_err("SetCurrentLength"))?;
+        let sample = MFCreateSample().map_err(context_err("MFCreateSample"))?;
+        sample
+            .AddBuffer(&buffer)
+            .map_err(context_err("AddBuffer"))?;
+        sample
+            .SetSampleTime(time)
+            .map_err(context_err("SetSampleTime"))?;
+        sample
+            .SetSampleDuration(store::AudioTimeline::frames_to_ticks(
+                pcm.len() / store::AudioTimeline::FRAME_BYTES,
+            ))
+            .map_err(context_err("SetSampleDuration"))?;
+        self.transform
+            .ProcessInput(0, &sample, 0)
+            .map_err(context_err("AAC ProcessInput"))?;
+        out.extend(self.drain()?);
+        Ok(out)
+    }
+
+    unsafe fn drain(&self) -> Result<Vec<Record>, String> {
+        let mut records = Vec::new();
+        loop {
+            let sample = MFCreateSample().map_err(context_err("MFCreateSample"))?;
+            let buffer = MFCreateMemoryBuffer(self.output_size)
+                .map_err(context_err("MFCreateMemoryBuffer"))?;
+            sample
+                .AddBuffer(&buffer)
+                .map_err(context_err("AddBuffer"))?;
+            let mut output = [MFT_OUTPUT_DATA_BUFFER {
+                dwStreamID: 0,
+                pSample: ManuallyDrop::new(Some(sample)),
+                dwStatus: 0,
+                pEvents: ManuallyDrop::new(None),
+            }];
+            let mut status = 0u32;
+            let result = self.transform.ProcessOutput(0, &mut output, &mut status);
+            let sample = ManuallyDrop::take(&mut output[0].pSample);
+            drop(ManuallyDrop::take(&mut output[0].pEvents));
+            match result {
+                Ok(()) => {}
+                Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => break,
+                Err(e) => return Err(format!("AAC ProcessOutput: {e}")),
+            }
+            let Some(sample) = sample else { break };
+            let time = sample
+                .GetSampleTime()
+                .map_err(context_err("GetSampleTime"))?;
+            let duration = sample
+                .GetSampleDuration()
+                .unwrap_or(1024 * store::TICKS_PER_SECOND / store::AUDIO_RATE as i64);
+            let buffer = sample
+                .ConvertToContiguousBuffer()
+                .map_err(context_err("ConvertToContiguousBuffer"))?;
+            let mut data = std::ptr::null_mut();
+            let mut length = 0u32;
+            buffer
+                .Lock(&mut data, None, Some(&mut length))
+                .map_err(context_err("Lock"))?;
+            let bytes = std::slice::from_raw_parts(data, length as usize).to_vec();
+            let _ = buffer.Unlock();
+            if !bytes.is_empty() {
+                records.push(Record {
+                    kind: Kind::Audio,
+                    time,
+                    duration,
+                    key: true,
+                    data: bytes,
+                });
+            }
+        }
+        Ok(records)
+    }
+}
+
 /// Records the default playback device ("what you hear").
 unsafe fn record_audio() -> Result<(), String> {
     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -872,19 +1071,15 @@ unsafe fn record_audio() -> Result<(), String> {
     client.Start().map_err(context_err("IAudioClient::Start"))?;
     let mut converter = store::Converter::new(rate, channels, float);
     let mut timeline = store::AudioTimeline::default();
-    let store_pcm = |time: i64, pcm: Vec<u8>| {
+    let encoder = AacEncoder::new()?;
+    let store_pcm = |time: i64, pcm: Vec<u8>| -> Result<(), String> {
         if pcm.is_empty() {
-            return;
+            return Ok(());
         }
-        write(&Record {
-            kind: Kind::Audio,
-            time,
-            duration: store::AudioTimeline::frames_to_ticks(
-                pcm.len() / store::AudioTimeline::FRAME_BYTES,
-            ),
-            key: false,
-            data: pcm,
-        });
+        for record in encoder.encode(time, &pcm)? {
+            write(&record);
+        }
+        Ok(())
     };
     let result = loop {
         if !wanted() {
@@ -914,12 +1109,12 @@ unsafe fn record_audio() -> Result<(), String> {
             };
             let _ = capture.ReleaseBuffer(frames);
             for (time, piece) in timeline.place(qpc as i64, &pcm) {
-                store_pcm(time, piece);
+                store_pcm(time, piece)?;
             }
         }
         // Silence while nothing plays, half a second behind so late packets fit.
         if let Some((time, pcm)) = timeline.fill_until(now() - store::TICKS_PER_SECOND / 2) {
-            store_pcm(time, pcm);
+            store_pcm(time, pcm)?;
         }
     };
     let _ = client.Stop();
@@ -967,7 +1162,7 @@ pub fn save(seconds: u32, window: isize, folder: &str) -> Result<PathBuf, String
     // Pass 1: keyframe times, and the stream header from the first usable one.
     let mut keys = Vec::new();
     for chunk in &selected {
-        let mut reader = store::ChunkReader::open(&chunk.path).map_err(|e| e.to_string())?;
+        let mut reader = store::ChunkReader::open(&chunk.storage).map_err(|e| e.to_string())?;
         while let Some(r) = reader.next(false) {
             if r.kind == Kind::Video && r.key && r.time <= end {
                 keys.push(r.time);
@@ -978,7 +1173,7 @@ pub fn save(seconds: u32, window: isize, folder: &str) -> Result<PathBuf, String
         store::clip_start(&keys, start).ok_or("No complete video frame is buffered yet.")?;
     let mut header = None;
     'find: for chunk in &selected {
-        let mut reader = store::ChunkReader::open(&chunk.path).map_err(|e| e.to_string())?;
+        let mut reader = store::ChunkReader::open(&chunk.storage).map_err(|e| e.to_string())?;
         while let Some(r) = reader.next(true) {
             if r.kind == Kind::Video && r.key && r.time >= first {
                 header = store::sequence_header(&r.data);
@@ -1035,40 +1230,25 @@ unsafe fn mux(
         .SetInputMediaType(video_stream, &video, None)
         .map_err(context_err("SetInputMediaType video"))?;
 
-    let (rate, channels) = (store::AUDIO_RATE, store::AUDIO_CHANNELS);
-    let aac = MFCreateMediaType().map_err(context_err("MFCreateMediaType"))?;
-    let pcm = MFCreateMediaType().map_err(context_err("MFCreateMediaType"))?;
-    (|| -> windows::core::Result<()> {
-        unsafe {
-            aac.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
-            aac.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)?;
-            aac.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)?;
-            aac.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels)?;
-            aac.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
-            aac.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24_000)?;
-            pcm.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
-            pcm.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)?;
-            pcm.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)?;
-            pcm.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels)?;
-            pcm.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
-            pcm.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
-            pcm.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * 4)?;
-            pcm.SetUINT32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1)?;
-            Ok(())
-        }
-    })()
-    .map_err(context_err("audio type"))?;
+    // The buffer already holds AAC, so the audio is copied as it is.
+    let aac = aac_type().map_err(context_err("audio type"))?;
+    let user_data = AAC_USER_DATA
+        .lock()
+        .ok()
+        .and_then(|d| d.clone())
+        .unwrap_or_else(|| AAC_DEFAULT_USER_DATA.to_vec());
+    let _ = aac.SetBlob(&MF_MT_USER_DATA, &user_data);
     let audio_stream = writer
         .AddStream(&aac)
         .map_err(context_err("AddStream audio"))?;
     writer
-        .SetInputMediaType(audio_stream, &pcm, None)
+        .SetInputMediaType(audio_stream, &aac, None)
         .map_err(context_err("SetInputMediaType audio"))?;
     writer.BeginWriting().map_err(context_err("BeginWriting"))?;
 
     let mut wrote_video = false;
     for chunk in chunks {
-        let mut reader = store::ChunkReader::open(&chunk.path).map_err(|e| e.to_string())?;
+        let mut reader = store::ChunkReader::open(&chunk.storage).map_err(|e| e.to_string())?;
         while let Some(r) = reader.next(true) {
             if r.time < first || r.time > end {
                 continue;
