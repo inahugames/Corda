@@ -1317,6 +1317,8 @@ struct Ui {
     captures_scanned: Option<Instant>,
     fullscreen: bool,
     placement: Option<WINDOWPLACEMENT>,
+    /// Set when the current input already played a sound.
+    sounded: std::cell::Cell<bool>,
 }
 
 thread_local! {
@@ -1362,6 +1364,7 @@ impl Ui {
     }
 
     fn sound(&self, kind: u8) {
+        self.sounded.set(true);
         if self.config.as_ref().is_some_and(|c| c.console_sounds) {
             play(kind);
         }
@@ -1462,6 +1465,7 @@ impl Ui {
     }
 
     fn nav(&mut self, event: Event, out: &mut Vec<Command>) {
+        self.sounded.set(false);
         let before = (
             self.screen,
             self.home,
@@ -1565,17 +1569,20 @@ impl Ui {
                 }
             }
         }
-        if before
-            != (
-                self.screen,
-                self.home,
-                self.section,
-                self.row,
-                self.in_rows,
-                self.cap_strip,
-            )
+        // One sound per press: a select sound already played must not be cut
+        // off by the move sound for the focus change it caused.
+        if !self.sounded.get()
+            && before
+                != (
+                    self.screen,
+                    self.home,
+                    self.section,
+                    self.row,
+                    self.in_rows,
+                    self.cap_strip,
+                )
         {
-            self.sound(0);
+            self.sound(if event == Event::Confirm { 1 } else { 0 });
         }
     }
 
@@ -2910,6 +2917,7 @@ pub fn create(host: Box<dyn Host>) -> Result<(), String> {
             captures_scanned: None,
             fullscreen: false,
             placement: None,
+            sounded: std::cell::Cell::new(false),
         };
         UI.with(|u| *u.borrow_mut() = Some(ui));
         if fullscreen {
