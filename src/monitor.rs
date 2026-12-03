@@ -511,7 +511,7 @@ impl Monitor {
         }
         let monitor = self.clone();
         let thread = std::thread::Builder::new()
-            .name("opends-monitor".into())
+            .name("corda-monitor".into())
             .spawn(move || monitor.work())
             .map_err(|e| {
                 self.active.store(false, Release);
@@ -1409,7 +1409,7 @@ mod tests {
     fn csv_stops_with_collection_and_maximum_sampling_stays_within_budget() {
         let m = Monitor::new();
         let path =
-            std::env::temp_dir().join(format!("opends-monitor-stop-{}.csv", std::process::id()));
+            std::env::temp_dir().join(format!("corda-monitor-stop-{}.csv", std::process::id()));
         assert!(m.start_recording(path.clone()).is_err());
         assert!(!path.exists());
         m.start(200).unwrap();

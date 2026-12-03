@@ -1,7 +1,7 @@
 """Compare DLL USB/IP input scheduling locally, without attaching a Windows device.
 
 Feeds input at 250 Hz, then reads EP4 as quickly as the virtual USB server allows.
-Does not access the physical controller or the running OpenDS bridge.
+Does not access the physical controller or the running Corda bridge.
 """
 import argparse
 import ctypes as c

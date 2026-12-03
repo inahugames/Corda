@@ -101,7 +101,7 @@ pub fn smoke(parent: HWND) -> Result<(), String> {
         let language = Localizer::load(
             code,
             None,
-            &std::env::temp_dir().join("opends-no-local-language-files"),
+            &std::env::temp_dir().join("corda-no-local-language-files"),
         );
         for button in [IDCANCEL, 100] {
             if restart_dialog(parent, &language, code, true, Some(button))? != (button == 100) {

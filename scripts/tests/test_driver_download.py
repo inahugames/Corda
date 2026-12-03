@@ -11,7 +11,7 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-PAYLOAD = b"OpenDS local driver download fixture"
+PAYLOAD = b"Corda local driver download fixture"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -21,7 +21,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/redirect":
             self.send_response(302)
-            self.send_header("Location", "http://download.opends.invalid/asset")
+            self.send_header("Location", "http://download.corda.invalid/asset")
             self.end_headers()
             return
         if self.path == "/missing":

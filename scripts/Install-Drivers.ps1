@@ -4,7 +4,7 @@ param(
     [ValidateSet('all','usbip','hidhide')][string]$Component = 'all',
     [switch]$Install,
     [string]$Proxy,
-    [string]$Cache = (Join-Path $env:LOCALAPPDATA 'OpenDS\Downloads'),
+    [string]$Cache = (Join-Path $env:LOCALAPPDATA 'Corda\Downloads'),
     [string]$ManualDirectory
 )
 $ErrorActionPreference = 'Stop'
@@ -48,4 +48,4 @@ foreach ($asset in $assets) {
         Write-Host "Installer exit code: $($process.ExitCode)"
     }
 }
-Write-Host 'Done. Recheck dependencies in OpenDS; restart Windows if the installer requests it.'
+Write-Host 'Done. Recheck dependencies in Corda; restart Windows if the installer requests it.'

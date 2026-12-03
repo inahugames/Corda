@@ -52,7 +52,7 @@ def verify(tag, event_sha, key_file, fingerprint=OWNER_FINGERPRINT, event_tag_ob
 
     # Isolate verification from existing trust databases and private keys.
     temp_root = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())).resolve()
-    with tempfile.TemporaryDirectory(prefix="opends-tag-", dir=temp_root) as home:
+    with tempfile.TemporaryDirectory(prefix="corda-tag-", dir=temp_root) as home:
         assert Path(home).resolve().parent == temp_root
         Path(home).chmod(0o700)
         env = os.environ.copy()

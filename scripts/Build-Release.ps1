@@ -14,23 +14,23 @@ try {
     # Exercise the real GUI initialization and event loop, without starting a bridge.
     $smokeOut = Join-Path $root 'target\gui-smoke-output.txt'
     $smokeErr = Join-Path $root 'target\gui-smoke-error.txt'
-    $guiCheck = Start-Process -FilePath (Join-Path $root 'target\release\opends.exe') -ArgumentList 'ui-smoke-test' -WindowStyle Hidden -PassThru -RedirectStandardOutput $smokeOut -RedirectStandardError $smokeErr
+    $guiCheck = Start-Process -FilePath (Join-Path $root 'target\release\corda.exe') -ArgumentList 'ui-smoke-test' -WindowStyle Hidden -PassThru -RedirectStandardOutput $smokeOut -RedirectStandardError $smokeErr
     if (!$guiCheck.WaitForExit(15000)) { throw 'GUI smoke check did not exit within 15 seconds; inspect the app before packaging.' }
     if ($guiCheck.ExitCode -ne 0) { throw ('GUI startup failed: ' + (Get-Content -LiteralPath $smokeErr -Raw)) }
     $version = ((Get-Content Cargo.toml | Select-String '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value)
-    $name = 'OpenDS-' + $version + '-windows-x64-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $name = 'Corda-' + $version + '-windows-x64-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
     $dist = Join-Path $root 'target\dist'
     $stage = Join-Path $dist $name
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
-    Copy-Item target/release/opends.exe $stage
+    Copy-Item target/release/corda.exe $stage
     Copy-Item vendor/viiper/libVIIPER.dll $stage
     Copy-Item vendor/viiper/build-info.json (Join-Path $stage 'viiper-build-info.json')
     Copy-Item vendor/opus/libopus-0.dll $stage
-    Copy-Item README.md,README.zh-CN.md,LICENSE,THIRD-PARTY.md $stage
+    Copy-Item README.md,LICENSE,THIRD-PARTY.md $stage
     Copy-Item licenses $stage -Recurse
     $packageScripts = Join-Path $stage 'scripts'
     New-Item -ItemType Directory -Path $packageScripts | Out-Null
-    foreach ($file in @('Install-OpenDS.ps1','Install-Drivers.ps1','Driver-Download.ps1','Restore-Visibility.ps1','Check-AudioIdentity.ps1','Measure-Resident.ps1','drivers.json')) {
+    foreach ($file in @('Install-Corda.ps1','Install-Drivers.ps1','Driver-Download.ps1','Restore-Visibility.ps1','Check-AudioIdentity.ps1','Measure-Resident.ps1','drivers.json')) {
         Copy-Item (Join-Path scripts $file) $packageScripts
     }
     $packageDocs = Join-Path $stage 'docs'

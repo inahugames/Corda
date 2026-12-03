@@ -111,6 +111,14 @@ struct Controls {
     hidhide_auto: nwg::Button,
     hidhide_open: nwg::Button,
     notice: nwg::Notice,
+    share_enabled: nwg::CheckBox,
+    share_touchpad: nwg::CheckBox,
+    share_replay: nwg::CheckBox,
+    share_minutes: nwg::ComboBox<String>,
+    share_resolution: nwg::ComboBox<String>,
+    share_folder: nwg::TextInput,
+    share_choose: nwg::Button,
+    share_default: nwg::Button,
     nav: Vec<nwg::Button>,
 }
 struct App {
@@ -152,6 +160,7 @@ struct App {
     installation: RefCell<Option<crate::dependencies::Installation>>,
     monitor_view: RefCell<Option<crate::monitor_view::MonitorView>>,
     audio_test_view: RefCell<Option<crate::audio_test_view::Dialog>>,
+    autobridge: RefCell<crate::autobridge::Gate>,
 }
 impl Deref for App {
     type Target = Controls;
@@ -259,6 +268,7 @@ impl App {
             installation: RefCell::new(None),
             monitor_view: RefCell::new(None),
             audio_test_view: RefCell::new(None),
+            autobridge: RefCell::new(Default::default()),
         };
         let resources = nwg::EmbedResource::load(None).map_err(|e| e.to_string())?;
         a.ui.icon = nwg::Icon::from_embed(&resources, Some(1), None).map_err(|e| e.to_string())?;
@@ -286,7 +296,7 @@ impl App {
                     work.left + (available.0 - size.0).max(0) / 2,
                     work.top + (available.1 - size.1 - theme::px(40, dpi)).max(0) / 2,
                 ))
-                .title(if smoke { "OpenDS · UI test" } else { "OpenDS" })
+                .title(if smoke { "Corda · UI test" } else { "Corda" })
                 .flags(
                     nwg::WindowFlags::WINDOW
                         | nwg::WindowFlags::RESIZABLE
@@ -347,7 +357,7 @@ impl App {
             button!(classic_rumble_test, crate::tr!(gui_classic_rumble_test));
             button!(restore, crate::tr!(gui_restore_controller_visibility));
             button!(minimize_to_tray, crate::tr!(gui_minimize_to_tray));
-            button!(quit, crate::tr!(gui_exit_opends));
+            button!(quit, crate::tr!(gui_exit_corda));
             button!(import_language, crate::tr!(language_import));
             button!(language_folder, crate::tr!(language_open_folder));
             nwg::ComboBox::builder()
@@ -409,7 +419,7 @@ impl App {
             input!(battery_threshold, &cfg.battery_threshold.to_string());
             cb!(
                 auto_start,
-                crate::tr!(gui_start_bridging_when_opends_opens),
+                crate::tr!(gui_start_bridging_when_corda_opens),
                 cfg.auto_start
             );
             cb!(
@@ -501,6 +511,66 @@ impl App {
                 cfg.multimedia_priority
             );
             ui.headphone.set_enabled(cfg.headphone_volume_override);
+            cb!(
+                share_enabled,
+                crate::tr!(capture_enabled),
+                cfg.share_enabled
+            );
+            cb!(
+                share_touchpad,
+                crate::tr!(capture_touchpad_create),
+                cfg.share_touchpad_create
+            );
+            cb!(share_replay, crate::tr!(capture_replay), cfg.share_replay);
+            input!(share_folder, &cfg.share_folder);
+            button!(share_choose, crate::tr!(capture_folder_choose));
+            button!(share_default, crate::tr!(capture_folder_default));
+            nwg::ComboBox::builder()
+                .flags(unsafe {
+                    nwg::ComboBoxFlags::from_bits_unchecked(
+                        WS_VISIBLE | WS_TABSTOP | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+                    )
+                })
+                .parent(window)
+                .collection(
+                    crate::replay_store::BUFFER_MINUTES
+                        .iter()
+                        .map(|m| format!("{m} {}", crate::tr!(capture_minutes_unit)))
+                        .collect(),
+                )
+                .selected_index(
+                    crate::replay_store::BUFFER_MINUTES
+                        .iter()
+                        .position(|m| *m == cfg.share_replay_minutes)
+                        .or(Some(1)),
+                )
+                .build(&mut ui.share_minutes)?;
+            nwg::ComboBox::builder()
+                .flags(unsafe {
+                    nwg::ComboBoxFlags::from_bits_unchecked(
+                        WS_VISIBLE | WS_TABSTOP | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+                    )
+                })
+                .parent(window)
+                .collection(
+                    crate::replay_store::RESOLUTIONS
+                        .iter()
+                        .map(|l| {
+                            if *l == 2160 {
+                                "2160p (4K)".to_string()
+                            } else {
+                                format!("{l}p")
+                            }
+                        })
+                        .collect(),
+                )
+                .selected_index(
+                    crate::replay_store::RESOLUTIONS
+                        .iter()
+                        .position(|l| *l == cfg.share_resolution)
+                        .or(Some(2)),
+                )
+                .build(&mut ui.share_resolution)?;
             nwg::ComboBox::builder()
                 .flags(unsafe {
                     nwg::ComboBoxFlags::from_bits_unchecked(
@@ -582,7 +652,7 @@ impl App {
             input!(app_path, "");
             button!(add, crate::tr!(gui_add_application));
             button!(remove, crate::tr!(gui_remove_selected));
-            button!(add_self, crate::tr!(gui_allow_opends_access));
+            button!(add_self, crate::tr!(gui_allow_corda_access));
             button!(doctor, crate::tr!(gui_check_again));
             button!(usbip, crate::tr!(gui_install_usb_ip_win2));
             button!(hidhide_link, crate::tr!(gui_install_hidhide));
@@ -604,6 +674,7 @@ impl App {
                 crate::tr!(gui_device_hiding),
                 crate::tr!(gui_diagnostics_logs),
                 crate::tr!(language_settings_title),
+                crate::tr!(capture_settings_title),
             ] {
                 let mut b = Default::default();
                 nwg::Button::builder()
@@ -616,7 +687,7 @@ impl App {
             nwg::TrayNotification::builder()
                 .parent(window)
                 .icon(Some(&ui.icon))
-                .tip(Some("OpenDS"))
+                .tip(Some("Corda"))
                 .build(&mut ui.tray)?;
             nwg::Menu::builder()
                 .parent(window)
@@ -629,7 +700,7 @@ impl App {
                 (crate::tr!(command_menu_show), &mut ui.command_show_menu),
                 (crate::tr!(command_menu_lock), &mut ui.command_lock_menu),
                 (crate::tr!(command_reset), &mut ui.command_reset_menu),
-                (crate::tr!(gui_exit_opends), &mut ui.exit_menu),
+                (crate::tr!(gui_exit_corda), &mut ui.exit_menu),
             ] {
                 nwg::MenuItem::builder()
                     .parent(&ui.menu)
@@ -749,6 +820,14 @@ impl App {
             &self.speaker.handle,
             &self.headphone.handle,
             &self.fallback.handle,
+            &self.share_enabled.handle,
+            &self.share_touchpad.handle,
+            &self.share_replay.handle,
+            &self.share_minutes.handle,
+            &self.share_resolution.handle,
+            &self.share_folder.handle,
+            &self.share_choose.handle,
+            &self.share_default.handle,
             &self.multimedia_priority.handle,
             #[cfg(feature = "paired-feedback-experiment")]
             &self.paired_device_buffer.handle,
@@ -833,6 +912,7 @@ impl App {
         let notify = alert.update(snapshot.session, view, threshold);
         self.battery_alert.set(alert);
         if notify && !self.smoke {
+            crate::sounds::controller(crate::sounds::Sound::LowBattery);
             self.tray.show(
                 &view.tooltip(),
                 Some(tray_title(crate::tr!(gui_battery_low))),
@@ -886,6 +966,29 @@ impl App {
             |left, top, w, bottom, title| card(left, y(top), w, y(bottom) - y(top), title);
         let mut put = |h: &nwg::ControlHandle, left, top, w, ht| control(h, left, y(top), w, ht);
         let mut caption = |left, top, w, title: &str| label(left, y(top), w, title);
+        if self.page.get() == 6 {
+            let inner = width - 32;
+            let left = x + 16;
+            let field = left + inner / 3;
+            let fw = inner - inner / 3;
+            group(x, 100, width, 222, crate::tr!(settings_create_button));
+            put(&self.share_enabled.handle, left, 140, inner, 26);
+            put(&self.share_touchpad.handle, left, 168, inner, 26);
+            caption(left, 197, inner, crate::tr!(capture_create_note));
+            group(x, 236, width, 408, crate::tr!(settings_recent_gameplay));
+            put(&self.share_replay.handle, left, 276, inner, 26);
+            caption(left, 310, inner / 3, crate::tr!(capture_buffer_length));
+            put(&self.share_minutes.handle, field, 308, fw, 200);
+            caption(left, 344, inner / 3, crate::tr!(capture_resolution));
+            put(&self.share_resolution.handle, field, 342, fw, 200);
+            caption(left, 380, inner, crate::tr!(capture_buffer_note));
+            group(x, 422, width, 560, crate::tr!(settings_capture_folder));
+            put(&self.share_folder.handle, left, 462, inner - 216, 30);
+            put(&self.share_choose.handle, left + inner - 208, 462, 100, 30);
+            put(&self.share_default.handle, left + inner - 100, 462, 100, 30);
+            caption(left, 502, inner, crate::tr!(capture_folder_note));
+            return;
+        }
         if self.page.get() == 5 {
             let inner = width - 32;
             let left = x + 16;
@@ -1087,7 +1190,7 @@ impl App {
                 );
             }
             1 => {}
-            2 | 5 => {
+            2 | 5 | 6 => {
                 self.settings_layout(x, cw, h, &mut put, |_, _, _, _, _| {}, |_, _, _, _| {});
                 if page == 2 {
                     put(&self.refresh.handle, x, h - 54, 136, 36);
@@ -1141,7 +1244,7 @@ impl App {
             .map(theme::hwnd)
             .collect();
         self.placement.borrow_mut().apply(&all, &wanted, dpi);
-        if matches!(page, 2 | 5) {
+        if matches!(page, 2 | 5 | 6) {
             self.refresh_save_button();
         }
         unsafe {
@@ -1196,7 +1299,7 @@ impl App {
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             )
         };
-        text(28, 36, 160, 40, "OpenDS", &f.title, theme::palette().text);
+        text(28, 36, 160, 40, "Corda", &f.title, theme::palette().text);
         text(
             28,
             78,
@@ -1231,6 +1334,7 @@ impl App {
             crate::tr!(gui_device_hiding),
             crate::tr!(gui_diagnostics_logs),
             crate::tr!(language_settings_title),
+            crate::tr!(capture_settings_title),
         ];
         let descriptions = [
             crate::tr!(gui_connection_status_and_feedback_at_a_glance),
@@ -1239,6 +1343,7 @@ impl App {
             crate::tr!(gui_let_games_see_only_the_virtual_controller),
             crate::tr!(gui_check_dependencies_and_review_connection_and_recovery),
             crate::tr!(language_settings_description),
+            crate::tr!(capture_settings_description),
         ];
         let p = self.page.get() as usize;
         text(x, 28, cw, 42, titles[p], &f.title, theme::palette().text);
@@ -1339,7 +1444,7 @@ impl App {
                 }
             }
             1 => {}
-            2 | 5 => self.settings_layout(
+            2 | 5 | 6 => self.settings_layout(
                 x,
                 cw,
                 h,
@@ -1537,12 +1642,12 @@ impl App {
     fn error(&self, e: impl Into<String>) {
         let e = e.into();
         self.controller.borrow().state.error(e.clone());
-        crate::theme_dialog::message(theme::hwnd(&self.window.handle), "OpenDS", &e);
+        crate::theme_dialog::message(theme::hwnd(&self.window.handle), "Corda", &e);
     }
     fn error_message(&self, id: crate::i18n::MessageId, e: impl Into<String>) {
         let e = e.into();
         self.controller.borrow().state.error_message(id, e.clone());
-        crate::theme_dialog::message(theme::hwnd(&self.window.handle), "OpenDS", &e);
+        crate::theme_dialog::message(theme::hwnd(&self.window.handle), "Corda", &e);
     }
     fn refresh_languages(&self) {
         let mut languages = crate::i18n::languages_in(&crate::i18n::directory());
@@ -1780,6 +1885,24 @@ impl App {
         c.microphone_gain_db = self.mic_gain.pos().min(50) as u8;
         c.microphone_buffer_ms = selected_mic_buffer(&self.mic_buffer, &self.mic_buffers);
         c.audio_route = self.route.selection().unwrap_or(0) as u8;
+        c.share_enabled = checked(&self.share_enabled);
+        c.share_touchpad_create = checked(&self.share_touchpad);
+        c.share_replay = checked(&self.share_replay);
+        if let Some(&minutes) = self
+            .share_minutes
+            .selection()
+            .and_then(|i| crate::replay_store::BUFFER_MINUTES.get(i))
+        {
+            c.share_replay_minutes = minutes;
+        }
+        if let Some(&lines) = self
+            .share_resolution
+            .selection()
+            .and_then(|i| crate::replay_store::RESOLUTIONS.get(i))
+        {
+            c.share_resolution = lines;
+        }
+        c.share_folder = self.share_folder.text().trim().to_owned();
         c.device_path = self
             .device
             .selection()
@@ -1862,6 +1985,13 @@ impl App {
         self.refresh_dependencies();
         Ok(())
     }
+    fn choose_capture_folder(&self) -> Result<(), String> {
+        if let Some(folder) = self.pick_folder(&self.share_folder.text())? {
+            self.share_folder.set_text(&folder);
+            self.refresh_save_button();
+        }
+        Ok(())
+    }
     fn choose_dependency_directory(
         &self,
         component: crate::dependency_paths::Component,
@@ -1933,6 +2063,11 @@ impl App {
         }
         self.saved_login.set(startup);
         *self.config.borrow_mut() = c.clone();
+        // Capture settings apply right away, even while bridging.
+        crate::sounds::configure(c.sound_settings());
+        crate::mic_mute::configure(c.mute_light_low_battery, c.battery_threshold);
+        crate::share::configure(c.share_settings());
+        crate::replay::configure(c.replay_settings());
         self.refresh_save_button();
         Ok(c)
     }
@@ -2183,6 +2318,19 @@ impl App {
         drop(c);
         let running = s.running.load(Ordering::Acquire);
         let stopping = s.stop.load(Ordering::Acquire) && running;
+        // Start by itself when a DualSense connects over Bluetooth.
+        if !self.smoke && !self.exiting.get() && self.installation.borrow().is_none() {
+            let enabled = self.config.borrow().auto_bridge;
+            let start = self.autobridge.borrow_mut().should_start(
+                enabled,
+                crate::autobridge::controller_present(),
+                running,
+            );
+            if start {
+                self.start_bridge();
+                return;
+            }
+        }
         if self.exiting.get() {
             unsafe {
                 SetTimer(theme::hwnd(&self.window.handle), 0x4f44, 500, None);
@@ -2355,10 +2503,98 @@ impl App {
             }
         }
     }
+    /// Shows the console-style main window, or the classic one without it.
+    fn show_main(&self) {
+        if crate::console_ui::exists() {
+            crate::console_ui::show();
+            unsafe {
+                SetTimer(theme::hwnd(&self.window.handle), 0x4f44, 500, None);
+            }
+        } else {
+            self.show_window();
+        }
+    }
+    fn apply_console_config(&self, c: Config) -> Result<(), String> {
+        c.validate()?;
+        c.save(&self.path)?;
+        *self.config.borrow_mut() = c.clone();
+        crate::share::configure(c.share_settings());
+        crate::replay::configure(c.replay_settings());
+        crate::sounds::configure(c.sound_settings());
+        crate::mic_mute::configure(c.mute_light_low_battery, c.battery_threshold);
+        self.sync_form(&c);
+        self.refresh_save_button();
+        Ok(())
+    }
+    /// Keeps the classic form in step with changes made in the main window, so
+    /// saving there never undoes them.
+    fn sync_form(&self, c: &Config) {
+        self.reconnect.set_check_state(check(c.reconnect));
+        self.hide.set_check_state(check(c.hide_device));
+        self.multimedia_priority
+            .set_check_state(check(c.multimedia_priority));
+        self.haptics.set_check_state(check(c.haptics_enabled));
+        self.haptic_gain
+            .set_selection(Some((c.haptics_gain.clamp(10, 20) - 10) as usize));
+        self.audio.set_check_state(check(c.audio_enabled));
+        self.route
+            .set_selection(Some(c.audio_route.min(2) as usize));
+        self.speaker.set_text(&c.speaker_volume.to_string());
+        self.microphone.set_check_state(check(c.microphone_enabled));
+        self.mic_gain.set_pos(c.microphone_gain_db as usize);
+        if let Ok(controller) = self.controller.try_borrow() {
+            controller
+                .state
+                .monitor
+                .microphone_gain_db
+                .store(c.microphone_gain_db as u32, Ordering::Relaxed);
+        }
+        self.auto_start.set_check_state(check(c.auto_start));
+        self.close_action.set_selection(Some(match c.close_action {
+            CloseAction::Ask => 0,
+            CloseAction::Tray => 1,
+            CloseAction::Exit => 2,
+        }));
+        self.battery_threshold
+            .set_text(&c.battery_threshold.to_string());
+        self.check_updates.set_check_state(check(c.check_updates));
+        self.share_enabled.set_check_state(check(c.share_enabled));
+        self.share_touchpad
+            .set_check_state(check(c.share_touchpad_create));
+        self.share_replay.set_check_state(check(c.share_replay));
+        self.share_minutes.set_selection(
+            crate::replay_store::BUFFER_MINUTES
+                .iter()
+                .position(|m| *m == c.share_replay_minutes),
+        );
+        self.share_resolution.set_selection(
+            crate::replay_store::RESOLUTIONS
+                .iter()
+                .position(|l| *l == c.share_resolution),
+        );
+        self.share_folder.set_text(&c.share_folder);
+    }
+    fn pick_folder(&self, current: &str) -> Result<Option<String>, String> {
+        let mut dialog = nwg::FileDialog::default();
+        let mut builder = nwg::FileDialog::builder()
+            .title(crate::tr!(capture_folder_title))
+            .action(nwg::FileDialogAction::OpenDirectory);
+        if !current.trim().is_empty() && std::path::Path::new(current.trim()).is_dir() {
+            builder = builder.default_folder(current.trim());
+        }
+        builder.build(&mut dialog).map_err(|e| e.to_string())?;
+        // The folder picker runs a nested message loop; hold no RefCell borrows.
+        if !dialog.run(Some(&self.window)) {
+            return Ok(None);
+        }
+        let folder = dialog.get_selected_item().map_err(|e| e.to_string())?;
+        Ok(Some(folder.to_string_lossy().into_owned()))
+    }
     fn minimize_to_tray(&self) {
         if let Some(dialog) = self.audio_test_view.borrow().as_ref() {
             dialog.hide();
         }
+        crate::console_ui::hide();
         self.window.set_visible(false);
         unsafe {
             SetTimer(
@@ -2370,6 +2606,7 @@ impl App {
         }
     }
     fn request_exit(&self) {
+        crate::console_ui::hide();
         self.exiting.set(true);
         self.controller.borrow().stop();
         self.update();
@@ -2581,7 +2818,7 @@ impl App {
             }
             return;
         }
-        if matches!(self.page.get(), 2 | 5)
+        if matches!(self.page.get(), 2 | 5 | 6)
             && (event == E::OnTextInput
                 && [
                     &self.port.handle,
@@ -2590,6 +2827,7 @@ impl App {
                     &self.headphone.handle,
                     &self.fallback.handle,
                     &self.battery_threshold.handle,
+                    &self.share_folder.handle,
                 ]
                 .contains(&&handle)
                 || event == E::OnComboxBoxSelection
@@ -2597,6 +2835,8 @@ impl App {
                         &self.device.handle,
                         &self.route.handle,
                         &self.haptic_gain.handle,
+                        &self.share_minutes.handle,
+                        &self.share_resolution.handle,
                     ]
                     .contains(&&handle)
                 || event == E::OnButtonClick
@@ -2611,6 +2851,9 @@ impl App {
                         &self.auto_start.handle,
                         &self.start_on_login.handle,
                         &self.enable_bluetooth.handle,
+                        &self.share_enabled.handle,
+                        &self.share_touchpad.handle,
+                        &self.share_replay.handle,
                     ]
                     .contains(&&handle))
         {
@@ -2676,7 +2919,12 @@ impl App {
             if let nwg::EventData::OnWindowClose(v) = data {
                 v.close(false);
             }
-            self.confirm_close();
+            if crate::console_ui::exists() {
+                // With the main window present this one is "Advanced": just hide it.
+                self.window.set_visible(false);
+            } else {
+                self.confirm_close();
+            }
             return;
         }
         if event == E::OnContextMenu && handle == self.tray {
@@ -2686,7 +2934,7 @@ impl App {
             return;
         }
         if event == E::OnMousePress(nwg::MousePressEvent::MousePressLeftUp) && handle == self.tray {
-            self.show_window();
+            self.show_main();
             return;
         }
         if event == E::OnMenuItemSelected {
@@ -2695,7 +2943,7 @@ impl App {
             } else if handle == self.stop_menu {
                 self.controller.borrow().stop();
             } else if handle == self.show_menu {
-                self.show_window();
+                self.show_main();
             } else if handle == self.command_show_menu
                 || handle == self.command_lock_menu
                 || handle == self.command_reset_menu
@@ -2769,7 +3017,7 @@ impl App {
             crate::shortcuts::create(location).map(|path| {
                 crate::theme_dialog::message(
                     theme::hwnd(&self.window.handle),
-                    "OpenDS",
+                    "Corda",
                     &crate::tr!(shortcut_created, path = path.display().to_string()),
                 );
             })
@@ -2867,6 +3115,12 @@ impl App {
             )
         } else if handle == self.hidhide_open {
             self.open_hidhide()
+        } else if handle == self.share_choose {
+            self.choose_capture_folder()
+        } else if handle == self.share_default {
+            self.share_folder.set_text("");
+            self.refresh_save_button();
+            Ok(())
         } else {
             Ok(())
         };
@@ -2897,7 +3151,7 @@ pub fn smoke_test() -> Result<(), String> {
     }
     // Exercise the ownerless startup-error path before NWG creates any window.
     crate::theme_dialog::smoke_unowned()?;
-    let path = std::env::temp_dir().join(format!("opends-ui-smoke-{}.ini", std::process::id()));
+    let path = std::env::temp_dir().join(format!("corda-ui-smoke-{}.ini", std::process::id()));
     let result = run_inner(Config::default(), path.clone(), None, true, false);
     let _ = std::fs::remove_file(path);
     result
@@ -2924,7 +3178,7 @@ fn run_inner(
     #[cfg(debug_assertions)]
     let demo = if smoke && std::env::var_os("OPENDS_UI_SMOKE_DEMO").is_some() {
         app.window
-            .set_text(crate::tr!(gui_opends_ui_test_simulated_signals));
+            .set_text(crate::tr!(gui_corda_ui_test_simulated_signals));
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         Some((
             stop.clone(),
@@ -3029,7 +3283,7 @@ fn run_inner(
             return Err(crate::tr!(gui_could_not_restore_the_close_confirmation).into());
         }
         app.window.set_visible(true);
-        for page in 0..6 {
+        for page in 0..7 {
             app.page.set(page);
             app.layout();
             if std::env::args().any(|arg| arg == "--smoke-commands") {
@@ -3063,7 +3317,7 @@ fn run_inner(
             std::env::var("OPENDS_UI_SMOKE_PAGE")
                 .ok()
                 .and_then(|s| s.parse::<u8>().ok())
-                .filter(|&p| p < 6)
+                .filter(|&p| p < 7)
                 .unwrap_or(1),
         );
         app.layout();
@@ -3209,8 +3463,14 @@ fn run_inner(
     }
     app.update();
     app.layout();
+    if !smoke {
+        crate::autobridge::start();
+        if let Err(e) = crate::console_ui::create(Box::new(ConsoleHost(Rc::downgrade(&app)))) {
+            app.error(e);
+        }
+    }
     if !background && !smoke {
-        app.show_window();
+        app.show_main();
     }
     if smoke && std::env::args().any(|a| a == "--smoke-responsiveness") {
         app.test_responsiveness()?;
@@ -3269,7 +3529,7 @@ fn run_inner(
         let result = crate::theme_dialog::show(
             hwnd,
             crate::theme_dialog::Request {
-                title: "OpenDS · shutdown test",
+                title: "Corda · shutdown test",
                 message: "Shutdown test / 关机消息测试",
                 buttons: &[(IDOK, "OK")],
                 default: IDOK,
@@ -3312,4 +3572,115 @@ fn run_inner(
     nwg::unbind_event_handler(&handler);
     drop(app);
     Ok(())
+}
+
+/// Lets the console-style main window drive the app.
+struct ConsoleHost(std::rc::Weak<App>);
+impl crate::console_ui::Host for ConsoleHost {
+    fn status(&self) -> Option<crate::console_ui::Status> {
+        let app = self.0.upgrade()?;
+        let state = app.controller.try_borrow().ok()?.state.clone();
+        let running = state.running.load(Ordering::Acquire);
+        Some(crate::console_ui::Status {
+            running,
+            stopping: state.stop.load(Ordering::Acquire) && running,
+            connected: state.connected.load(Ordering::Acquire),
+            phase: app.status.text(),
+            battery: app.battery.get().view,
+            frames_in: state.frames_in.load(Ordering::Relaxed),
+        })
+    }
+    fn config(&self) -> Option<Config> {
+        let app = self.0.upgrade()?;
+        let c = app.config.try_borrow().ok()?.clone();
+        Some(c)
+    }
+    fn apply(&self, config: Config) -> Result<(), String> {
+        let app = self.0.upgrade().ok_or("Corda is closing")?;
+        app.apply_console_config(config)
+    }
+    fn start_bridge(&self) {
+        if let Some(app) = self.0.upgrade() {
+            app.start_bridge();
+            app.update();
+        }
+    }
+    fn stop_bridge(&self) {
+        if let Some(app) = self.0.upgrade() {
+            if let Ok(controller) = app.controller.try_borrow() {
+                controller.stop();
+            }
+            app.update();
+        }
+    }
+    fn open_advanced(&self, page: u8) {
+        if let Some(app) = self.0.upgrade() {
+            app.page.set(page.min(6));
+            app.layout();
+            app.show_window();
+        }
+    }
+    fn close(&self) {
+        if let Some(app) = self.0.upgrade() {
+            app.confirm_close();
+        }
+    }
+    fn start_with_windows(&self) -> bool {
+        crate::startup::enabled().unwrap_or(false)
+    }
+    fn set_start_with_windows(&self, on: bool) -> Result<(), String> {
+        crate::startup::set_enabled(on)?;
+        if let Some(app) = self.0.upgrade() {
+            app.start_on_login.set_check_state(check(on));
+            app.saved_login.set(on);
+            app.refresh_save_button();
+        }
+        Ok(())
+    }
+    fn choose_folder(&self, current: &str) -> Option<String> {
+        let app = self.0.upgrade()?;
+        match app.pick_folder(current) {
+            Ok(folder) => folder,
+            Err(e) => {
+                app.error(e);
+                None
+            }
+        }
+    }
+    fn choose_sound(&self, current: &str) -> Option<String> {
+        let app = self.0.upgrade()?;
+        let mut dialog = nwg::FileDialog::default();
+        let mut builder = nwg::FileDialog::builder()
+            .title("Choose a sound")
+            .action(nwg::FileDialogAction::Open)
+            .filters("Audio(*.wav;*.mp3;*.m4a;*.wma;*.aac;*.flac;*.ogg)|Any (*.*)");
+        if let Some(dir) = std::path::Path::new(current.trim()).parent() {
+            if dir.is_dir() {
+                builder = builder.default_folder(dir.to_string_lossy().as_ref());
+            }
+        }
+        if let Err(e) = builder.build(&mut dialog) {
+            app.error(e.to_string());
+            return None;
+        }
+        // The picker runs a nested message loop; hold no RefCell borrows.
+        if !dialog.run(Some(&app.window)) {
+            return None;
+        }
+        let file = dialog.get_selected_item().ok()?;
+        let path = file.to_string_lossy().into_owned();
+        // Check it decodes before accepting it.
+        match crate::sounds::decode(std::path::Path::new(&path)) {
+            Ok(_) => Some(path),
+            Err(e) => {
+                app.error(format!("This sound cannot be used: {e}"));
+                None
+            }
+        }
+    }
+    fn error(&self, message: String) {
+        if let Some(app) = self.0.upgrade() {
+            app.error(message);
+        }
+    }
 }

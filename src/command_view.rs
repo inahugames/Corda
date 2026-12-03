@@ -685,11 +685,11 @@ impl View {
         cfg: Settings,
         path: PathBuf,
     ) -> Result<Self, String> {
-        register("OpenDSCommandTable", Some(proc));
-        register("OpenDSCommandOverlay", Some(proc));
-        register("OpenDSCommandSettings", Some(proc));
-        register("OpenDSCommandSwatch", Some(proc));
-        register("OpenDSCommandPreview", Some(proc));
+        register("CordaCommandTable", Some(proc));
+        register("CordaCommandOverlay", Some(proc));
+        register("CordaCommandSettings", Some(proc));
+        register("CordaCommandSwatch", Some(proc));
+        register("CordaCommandPreview", Some(proc));
         let state = Box::new(RefCell::new(WindowState {
             hub,
             cfg,
@@ -725,7 +725,7 @@ impl View {
         let ptr = &*state as *const RefCell<WindowState>;
         let h = CreateWindowExW(
             0,
-            wide("OpenDSCommandTable").as_ptr(),
+            wide("CordaCommandTable").as_ptr(),
             wide(crate::tr!(command_title)).as_ptr(),
             WS_CHILD | WS_CLIPCHILDREN,
             0,
@@ -899,7 +899,7 @@ impl WindowState {
                 if self.overlay.is_null() {
                     self.overlay = CreateWindowExW(
                         WS_EX_LAYERED | WS_EX_TOOLWINDOW,
-                        wide("OpenDSCommandOverlay").as_ptr(),
+                        wide("CordaCommandOverlay").as_ptr(),
                         wide(crate::tr!(command_overlay)).as_ptr(),
                         WS_POPUP,
                         self.cfg.x,
@@ -1422,7 +1422,7 @@ impl WindowState {
         let dpi = crate::gui_theme::window_dpi(self.main).max(96) as i32;
         let h = CreateWindowExW(
             WS_EX_TOOLWINDOW,
-            wide("OpenDSCommandSettings").as_ptr(),
+            wide("CordaCommandSettings").as_ptr(),
             wide(crate::tr!(command_settings)).as_ptr(),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
             100,
@@ -1527,7 +1527,7 @@ impl WindowState {
         );
         self.preview = control(
             h,
-            "OpenDSCommandPreview",
+            "CordaCommandPreview",
             crate::tr!(command_preview),
             0,
             209,
@@ -1539,7 +1539,7 @@ impl WindowState {
         SetWindowLongPtrW(self.preview, GWLP_USERDATA, ptr as isize);
         let swatch = control(
             h,
-            "OpenDSCommandSwatch",
+            "CordaCommandSwatch",
             crate::tr!(command_color_preview),
             0,
             210,
@@ -1623,7 +1623,7 @@ impl WindowState {
         let canvas = GetParent(self.main);
         let mut name = [0u16; 64];
         let n = GetClassNameW(canvas, name.as_mut_ptr(), 64);
-        if String::from_utf16_lossy(&name[..n.max(0) as usize]) == "OpenDSMonitorCanvas" {
+        if String::from_utf16_lossy(&name[..n.max(0) as usize]) == "CordaMonitorCanvas" {
             PostMessageW(GetParent(canvas), WM_SIZE, 0, 0);
         }
     }

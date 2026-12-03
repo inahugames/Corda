@@ -25,7 +25,7 @@ impl Diagnostics {
         }
         self.worker = Some(
             std::thread::Builder::new()
-                .name("opends-diagnostics".into())
+                .name("corda-diagnostics".into())
                 .spawn(move || {
                     let devices = scan.then(|| {
                         crate::hid::HidDevice::enum_paths()

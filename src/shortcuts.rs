@@ -81,7 +81,7 @@ pub fn create(location: Location) -> Result<PathBuf, String> {
             CoTaskMemFree(raw as _);
             path
         };
-        let destination = folder.join("OpenDS.lnk");
+        let destination = folder.join("Corda.lnk");
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         write_link(&destination, &exe)?;
         Ok(destination)
@@ -120,7 +120,7 @@ fn write_link(destination: &Path, exe: &Path) -> Result<(), String> {
         }
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let temp = destination.with_file_name(format!(
-            ".OpenDS-{}-{}.lnk.tmp",
+            ".Corda-{}-{}.lnk.tmp",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -165,9 +165,9 @@ mod tests {
     use super::*;
     #[test]
     fn explicit_shell_link_preserves_target_and_does_not_overwrite() {
-        let dir = std::env::temp_dir().join(format!("opends-link-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("corda-link-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("OpenDS.lnk");
+        let path = dir.join("Corda.lnk");
         let exe = std::env::current_exe().unwrap();
         write_link(&path, &exe).unwrap();
         let _apartment = Apartment::new().unwrap();

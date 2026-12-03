@@ -1,9 +1,9 @@
 <# Isolated simulated input; never starts a controller bridge. CPU 100% = one logical core. #>
 [CmdletBinding()]
 param(
-    [string]$Executable = (Join-Path $PSScriptRoot '../target/release/opends.exe'),
+    [string]$Executable = (Join-Path $PSScriptRoot '../target/release/corda.exe'),
     [ValidateRange(1,10)][int]$Repeats = 3,
-    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'OpenDS\measurements')
+    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'Corda\measurements')
 )
 $ErrorActionPreference = 'Stop'
 $exe = [IO.Path]::GetFullPath($Executable)

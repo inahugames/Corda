@@ -45,7 +45,7 @@ unsafe fn choose_recording_path(owner: HWND) -> Result<Option<PathBuf>, String> 
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let name = wide(&format!("OpenDS-monitor-{stamp}.csv"));
+    let name = wide(&format!("Corda-monitor-{stamp}.csv"));
     path[..name.len()].copy_from_slice(&name);
     let mut dialog: OPENFILENAMEW = std::mem::zeroed();
     dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
@@ -671,7 +671,7 @@ impl DrawClock {
         let wake = unsafe { CreateEventW(null_mut(), 1, 0, null()) };
         let wake_arg = wake as usize;
         let thread = std::thread::Builder::new()
-            .name("opends-monitor-draw".into())
+            .name("corda-monitor-draw".into())
             .spawn(move || unsafe {
                 let timer = CreateWaitableTimerExW(null_mut(), null(), 2, 0x1f0003);
                 let period = std::time::Duration::from_secs_f64(1.0 / fps as f64);
@@ -790,9 +790,9 @@ impl MonitorView {
         battery: Rc<Cell<crate::battery::Display>>,
     ) -> Result<Self, String> {
         unsafe {
-            register("OpenDSMonitorHost", Some(host_proc));
-            register("OpenDSMonitorCanvas", Some(canvas_proc));
-            register("OpenDSMonitorPopup", Some(popup_proc));
+            register("CordaMonitorHost", Some(host_proc));
+            register("CordaMonitorCanvas", Some(canvas_proc));
+            register("CordaMonitorPopup", Some(popup_proc));
             hub.commands.configure(cfg.commands.clone(), hub.now());
             let state = Box::new(ViewState {
                 commands: None,
@@ -833,7 +833,7 @@ impl MonitorView {
             let state_ref = &mut *data;
             state_ref.root = CreateWindowExW(
                 0,
-                wide("OpenDSMonitorHost").as_ptr(),
+                wide("CordaMonitorHost").as_ptr(),
                 null(),
                 WS_CHILD | WS_CLIPCHILDREN,
                 0,
@@ -963,7 +963,7 @@ impl MonitorView {
             }
             state_ref.canvas = CreateWindowExW(
                 0,
-                wide("OpenDSMonitorCanvas").as_ptr(),
+                wide("CordaMonitorCanvas").as_ptr(),
                 null(),
                 WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
                 0,
@@ -1397,8 +1397,8 @@ impl ViewState {
                 } else {
                     0
                 },
-            wide("OpenDSMonitorPopup").as_ptr(),
-            wide(crate::tr!(monitor_view_opends_live_monitor)).as_ptr(),
+            wide("CordaMonitorPopup").as_ptr(),
+            wide(crate::tr!(monitor_view_corda_live_monitor)).as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -1954,7 +1954,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM)
         if let Some(error) = error {
             crate::theme_dialog::message(
                 GetAncestor(hwnd, GA_ROOT),
-                crate::tr!(monitor_view_opends_file_recording_stopped),
+                crate::tr!(monitor_view_corda_file_recording_stopped),
                 &error,
             );
         }

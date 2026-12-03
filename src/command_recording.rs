@@ -71,7 +71,7 @@ impl Recording {
         let clock = Arc::new(AtomicU64::new(0));
         let (q, s, e, c) = (queue.clone(), stop.clone(), error.clone(), clock.clone());
         let worker = std::thread::Builder::new()
-            .name("opends-command-file".into())
+            .name("corda-command-file".into())
             .spawn(move || {
                 if let Err(err) = write_events(file, &location, &q, &s, &c) {
                     if let Ok(mut error) = e.lock() {
@@ -281,10 +281,8 @@ mod tests {
     #[test]
     fn file_filter_is_independent_and_flushes_held_state_at_stop() {
         for minimum in [0., 16.67] {
-            let path = std::env::temp_dir().join(format!(
-                "opends-filter-{}-{minimum}.csv",
-                std::process::id()
-            ));
+            let path = std::env::temp_dir()
+                .join(format!("corda-filter-{}-{minimum}.csv", std::process::id()));
             let file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -383,7 +381,7 @@ mod tests {
     #[test]
     fn disk_history_outlives_visible_history_and_preserves_subframe_events() {
         let path = std::env::temp_dir().join(format!(
-            "opends-command-stream-{}-{}.csv",
+            "corda-command-stream-{}-{}.csv",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -441,7 +439,7 @@ mod tests {
     #[test]
     fn never_overwrites_and_records_events() {
         let p = std::env::temp_dir().join(format!(
-            "opends-commands-{}-{}.csv",
+            "corda-commands-{}-{}.csv",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

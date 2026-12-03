@@ -263,11 +263,11 @@ pub struct Backup {
     pub version: u8,
 }
 
-/// 备份文件路径：`%LOCALAPPDATA%\OpenDS\hidhide-state.txt`
+/// 备份文件路径：`%LOCALAPPDATA%\Corda\hidhide-state.txt`
 pub fn backup_path() -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;
     let mut p = PathBuf::from(base);
-    p.push("OpenDS");
+    p.push("Corda");
     Some(p.join(BACKUP_FILE))
 }
 
@@ -389,7 +389,7 @@ fn restore_state(h: &impl HideDriver, b: &Backup) -> Result<(), String> {
     let active = h.active().ok_or(crate::tr!(
         hidhide_could_not_read_hidhide_state_recovery_journal
     ))?;
-    // v2 只撤销 OpenDS 自己新增的条目，保留用户运行期间的增删。
+    // v2 只撤销 Corda 自己新增的条目，保留用户运行期间的增删。
     let target: Vec<String> = if b.version == 1 {
         b.blacklist.clone()
     } else {
@@ -841,7 +841,7 @@ mod tests {
     #[test]
     fn failed_driver_restore_keeps_actual_journal_for_retry() {
         let path =
-            std::env::temp_dir().join(format!("opends-journal-test-{}.txt", std::process::id()));
+            std::env::temp_dir().join(format!("corda-journal-test-{}.txt", std::process::id()));
         let backup = Backup {
             version: 2,
             added: vec!["ours".into()],

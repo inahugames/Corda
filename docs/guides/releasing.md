@@ -12,7 +12,7 @@ must exactly match `Cargo.toml`, including any prerelease suffix. For example,
 after preparing version `0.1.0`:
 
 ```powershell
-git tag -s v0.1.0 -m "OpenDS 0.1.0"
+git tag -s v0.1.0 -m "Corda 0.1.0"
 git push origin refs/tags/v0.1.0
 ```
 

@@ -1,0 +1,75 @@
+name: Share feature build
+
+on:
+  push:
+    branches: [share-feature]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: share-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
+        with:
+          persist-credentials: false
+      - name: Use crates.io directly
+        shell: pwsh
+        run: |
+          Set-Content -Encoding utf8 .cargo/config.toml "[target.x86_64-pc-windows-msvc]`nrustflags = [`"-C`", `"target-feature=+crt-static`"]`n"
+      - name: Build, test and package
+        id: build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $log = Join-Path $PWD 'build.log'
+          "commit $env:GITHUB_SHA" | Set-Content $log
+          & cargo fetch --locked *>&1 | Add-Content $log
+          & cargo build --release --locked --offline --message-format short *>&1 | Add-Content $log
+          $ok = $LASTEXITCODE -eq 0
+          if ($ok) {
+            & cargo test --locked --offline --message-format short *>&1 | Add-Content $log
+            $ok = $LASTEXITCODE -eq 0
+          }
+          if ($ok) {
+            & ./scripts/Build-Release.ps1 -SkipTests *>&1 | Add-Content $log
+            $ok = $?
+          }
+          "result $(if ($ok) { 'success' } else { 'failure' })" | Add-Content $log
+          "ok=$ok" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+      - name: Publish build log to the ci-logs branch
+        if: always()
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'ci-logs'
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item build.log (Join-Path $dir 'build.log')
+          Push-Location $dir
+          git init -q
+          git config user.name 'github-actions'
+          git config user.email 'github-actions@users.noreply.github.com'
+          git checkout -q -b ci-logs
+          git add build.log
+          git commit -q -m "Build log for $env:GITHUB_SHA"
+          git push -q -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" ci-logs
+          Pop-Location
+      - name: Upload the program
+        if: steps.build.outputs.ok == 'True'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (node24)
+        with:
+          name: Corda-share-windows-x64
+          path: target/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+      - name: Fail when the build failed
+        if: steps.build.outputs.ok != 'True'
+        run: exit 1

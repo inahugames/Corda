@@ -74,7 +74,12 @@ pub fn command(exe: &Path) -> Result<String, String> {
     }
     Ok(command)
 }
+pub const NAME: &str = "Corda";
+pub const LEGACY_NAME: &str = "OpenDS";
 pub fn enabled() -> Result<bool, String> {
+    enabled_named(NAME)
+}
+pub fn enabled_named(name: &str) -> Result<bool, String> {
     let mut key = std::ptr::null_mut();
     let result = unsafe { RegOpenKeyExW(hkcu(), wide(RUN).as_ptr(), 0, 1, &mut key) };
     if result == 2 {
@@ -89,7 +94,7 @@ pub fn enabled() -> Result<bool, String> {
     let result = unsafe {
         RegQueryValueExW(
             key.0,
-            wide("OpenDS").as_ptr(),
+            wide(name).as_ptr(),
             std::ptr::null_mut(),
             &mut kind,
             std::ptr::null_mut(),
@@ -105,6 +110,9 @@ pub fn enabled() -> Result<bool, String> {
     Ok(kind == 1 && size > 2)
 }
 pub fn set_enabled(enable: bool) -> Result<(), String> {
+    set_named(NAME, enable)
+}
+pub fn set_named(name: &str, enable: bool) -> Result<(), String> {
     let mut key = std::ptr::null_mut();
     let result = unsafe {
         RegCreateKeyExW(
@@ -123,7 +131,7 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
         return Err(error(result));
     }
     let key = Key(key);
-    let name = wide("OpenDS");
+    let name = wide(name);
     let result = if enable {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let value = wide(&command(&exe)?);
@@ -151,8 +159,8 @@ mod tests {
     #[test]
     fn startup_quotes_paths_and_starts_background_bridge() {
         assert_eq!(
-            command(Path::new("C:\\Program Files\\OpenDS\\opends.exe")).unwrap(),
-            "\"C:\\Program Files\\OpenDS\\opends.exe\" tray"
+            command(Path::new("C:\\Program Files\\Corda\\corda.exe")).unwrap(),
+            "\"C:\\Program Files\\Corda\\corda.exe\" tray"
         );
         assert!(command(Path::new("bad\"path")).is_err());
     }

@@ -112,7 +112,7 @@ impl Status {
             viiper = crate::i18n_arg!(if self.viiper {
                 crate::tr!(dependencies_available)
             } else {
-                crate::tr!(dependencies_matching_dll_missing_place_it_beside_opends)
+                crate::tr!(dependencies_matching_dll_missing_place_it_beside_corda)
             }),
             opus = crate::i18n_arg!(if self.opus {
                 crate::tr!(dependencies_available)
@@ -193,7 +193,7 @@ pub fn install(component: &str) -> Result<Installation, String> {
         .ok_or(crate::tr!(
             dependencies_could_not_locate_the_installation_log_directory
         ))?
-        .join("OpenDS/logs");
+        .join("Corda/logs");
     std::fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
     let log_path = log_dir.join(format!("install-{component}.log"));
     let log = OpenOptions::new()
@@ -282,7 +282,7 @@ mod tests {
             time::{Duration, Instant},
         };
         let path = std::env::temp_dir().join(format!(
-            "opends-installer-test-{}-{}.log",
+            "corda-installer-test-{}-{}.log",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

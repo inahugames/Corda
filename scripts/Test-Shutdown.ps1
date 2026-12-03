@@ -1,8 +1,8 @@
 [CmdletBinding()]
-param([string]$Executable = (Join-Path $PSScriptRoot '../target/release/opends.exe'))
+param([string]$Executable = (Join-Path $PSScriptRoot '../target/release/corda.exe'))
 $ErrorActionPreference = 'Stop'
 $exe = [IO.Path]::GetFullPath($Executable)
-$fixture = Join-Path ([IO.Path]::GetTempPath()) ('OpenDS-shutdown-validation-' + [Guid]::NewGuid().ToString('N'))
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('Corda-shutdown-validation-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $names = @('LOCALAPPDATA','OPENDS_UI_SMOKE_LANGUAGE','OPENDS_UI_SMOKE_SKIP_DIALOGS','OPENDS_UI_SMOKE_RESTART_PARENT')
 $original = @{}

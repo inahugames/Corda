@@ -161,7 +161,7 @@ impl Test {
         );
         self.worker = Some(
             std::thread::Builder::new()
-                .name("opends-audio-test".into())
+                .name("corda-audio-test".into())
                 .spawn(move || {
                     let result = if record {
                         if countdown(&shared, &cancel) {

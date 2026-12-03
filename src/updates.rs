@@ -1,16 +1,10 @@
 use std::{os::windows::process::CommandExt, process::Command, sync::mpsc};
 use winapi::shared::windef::HWND;
 
-const SOURCES: [(&str, &str); 2] = [
-    (
-        "https://api.github.com/repos/Jac0b-Shi/OpenDS/releases/latest",
-        "https://github.com/Jac0b-Shi/OpenDS/releases",
-    ),
-    (
-        "https://gitee.com/api/v5/repos/Jac0b_Shi/OpenDS/releases/latest",
-        "https://gitee.com/Jac0b_Shi/OpenDS/releases",
-    ),
-];
+const SOURCES: [(&str, &str); 1] = [(
+    "https://api.github.com/repos/inahugames/Corda/releases/latest",
+    "https://github.com/inahugames/Corda/releases",
+)];
 
 pub type Version = [u64; 3];
 
@@ -33,7 +27,7 @@ pub fn start() -> mpsc::Receiver<Version> {
         let tx = tx.clone();
         std::thread::spawn(move || {
             let script = format!(
-                "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $r=Invoke-RestMethod -UserAgent OpenDS -TimeoutSec 12 -Uri '{api}'; if (!$r.draft -and !$r.prerelease) {{ $r.tag_name }}"
+                "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $r=Invoke-RestMethod -UserAgent Corda -TimeoutSec 12 -Uri '{api}'; if (!$r.draft -and !$r.prerelease) {{ $r.tag_name }}"
             );
             let result = Command::new("powershell.exe")
                 .args([
@@ -74,11 +68,8 @@ pub fn show(parent: HWND, [major, minor, patch]: Version) -> Result<(), String> 
         crate::theme_dialog::Request {
             title: crate::tr!(update_title),
             message: &message,
-            buttons: &[
-                (10, crate::tr!(update_github)),
-                (11, crate::tr!(update_gitee)),
-            ],
-            default: 11,
+            buttons: &[(10, crate::tr!(update_github))],
+            default: 10,
             cancel: 2,
             verification: None,
             test: None,
@@ -86,7 +77,6 @@ pub fn show(parent: HWND, [major, minor, patch]: Version) -> Result<(), String> 
     )?;
     let url = match response.button {
         10 => SOURCES[0].1,
-        11 => SOURCES[1].1,
         _ => return Ok(()),
     };
     Command::new("explorer.exe")

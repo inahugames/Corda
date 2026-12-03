@@ -144,7 +144,7 @@ impl Recording {
             .unwrap_or_default()
             .as_millis();
         let worker = std::thread::Builder::new()
-            .name("opends-monitor-csv".into())
+            .name("corda-monitor-csv".into())
             .spawn(move || {
                 let result = write_csv(file, q, end, &p, hz, now, unix_ms);
                 if let Err(e) = result {
@@ -472,7 +472,7 @@ mod tests {
     pub(super) fn temp_file(label: &str) -> PathBuf {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         std::env::temp_dir().join(format!(
-            "OpenDS CSV 测试-{}-{}-{label}.csv",
+            "Corda CSV 测试-{}-{}-{label}.csv",
             std::process::id(),
             NEXT.fetch_add(1, Relaxed)
         ))

@@ -3,7 +3,7 @@ meta-language-name = 简体中文
 meta-schema-version = 1
 shortcut-desktop = 创建桌面快捷方式
 battery-label = 手柄电量
-battery-preview-title = OpenDS · 电量预览（模拟数据）
+battery-preview-title = Corda · 电量预览（模拟数据）
 battery-preview-hint = 外观预览 · 模拟数据
 battery-disconnected = 手柄未连接
 battery-awaiting = 等待电量数据
@@ -26,11 +26,11 @@ bridge-connection-diagnostic = 连接诊断
 bridge-connection-resource-busy = 本次读取真实手柄特性时，Windows 返回过 170（请求的资源正在使用），随后连接失败。
     最终错误：{ $error }
     可能有其他程序同时访问物理手柄或改变其协议状态；这还不能确定具体是哪一个进程。
-    请退出游戏和其他手柄工具，按 PS 键重连，先建立稳定的 OpenDS 桥接，再重新打开游戏。
+    请退出游戏和其他手柄工具，按 PS 键重连，先建立稳定的 Corda 桥接，再重新打开游戏。
 bridge-connection-lost-immediately = 桥接连接后 { $milliseconds } 毫秒内，蓝牙手柄断开。
     原始错误：{ $error }
     可能原因包括其他程序访问物理手柄、蓝牙链路或供电异常、手柄输出冲突；仅凭此错误无法确定是哪一种。
-    请先退出游戏和其他手柄工具，按 PS 键重连手柄，先启动 OpenDS 并等待连接稳定，再打开游戏。部分游戏只在启动时识别完整反馈能力。
+    请先退出游戏和其他手柄工具，按 PS 键重连手柄，先启动 Corda 并等待连接稳定，再打开游戏。部分游戏只在启动时识别完整反馈能力。
 bridge-connection-lost = 蓝牙连接在持续 { $seconds } 秒后中断。
     原始错误：{ $error }
     请检查手柄电量、蓝牙信号和其他手柄工具，按 PS 键重新连接。如果只在启动游戏时发生，请先退出游戏，建立桥接后再启动游戏。
@@ -57,23 +57,23 @@ language-unavailable = 不可用，当前使用英文
 language-label = 语言
 language-import = 导入语言文件…
 language-open-folder = 打开语言文件夹
-language-pending = 语言设置将在重启 OpenDS 后生效。
+language-pending = 语言设置将在重启 Corda 后生效。
 language-restart-title = 应用语言
-language-restart-message = 重启 OpenDS 后将使用{ $language }。
+language-restart-message = 重启 Corda 后将使用{ $language }。
 language-restart-bridge = 重启会短暂断开虚拟手柄，并停止正在进行的录音或文件记录。
 language-restart-later = 稍后(&L)
 language-restart-now = 现在重启(&R)
-language-restart-error = 无法重启 OpenDS：{ $error }
+language-restart-error = 无法重启 Corda：{ $error }
 language-import-error = 无法导入语言文件：{ $error }
 language-import-title = 导入语言文件
 language-import-filter = Fluent 语言文件 (*.ftl)
 language-replace-title = 替换语言文件？
 language-replace-message = { $language }已有翻译，是否使用这个本地文件替换？
-language-import-done = 已导入{ $language }。选择该语言并重启 OpenDS 后生效。
+language-import-done = 已导入{ $language }。选择该语言并重启 Corda 后生效。
 language-check-result = { $language }：已翻译 { $translated } / { $total } 条（{ $percent }%）。
 language-check-missing = 缺少条目：{ $id }
 language-check-error = 无效的语言文件：{ $error }
-language-check-usage = 使用 opends language check FILE.ftl
+language-check-usage = 使用 corda language check FILE.ftl
 language-error-io = 无法读写语言文件：{ $error }
 language-error-utf8 = 语言文件必须采用 UTF-8 编码。
 language-error-code = 请使用规范的 BCP 47 语言代码（例如 de-DE）：{ $code }
@@ -154,7 +154,7 @@ audio-test-the-audio-driver-did-not-return-the = 音频驱动未返回测试缓�
 
 ## audio test view
 
-audio-test-view-opends-microphone-test = OpenDS · 麦克风测试
+audio-test-view-corda-microphone-test = Corda · 麦克风测试
 audio-test-view-could-not-create-microphone-test-window = 无法打开麦克风测试窗口
 audio-test-view-record-5-seconds-after-a-3-second = 倒数 3 秒后录音 5 秒，可分别回听蓝牙端和 USB 端。
     录音仅暂存在内存，关闭窗口即清除。
@@ -268,7 +268,7 @@ dependencies-enabled-hiding-the-physical-controller = 已启用，正在隐藏�
 dependencies-accessible = 可访问
 dependencies-not-accessible-check-driver-and-permissions = 驱动不可访问，请检查安装、重启及权限
 dependencies-available = 可用
-dependencies-matching-dll-missing-place-it-beside-opends = 缺少配套 DLL，请放到 opends.exe 同目录
+dependencies-matching-dll-missing-place-it-beside-corda = 缺少配套 DLL，请放到 corda.exe 同目录
 dependencies-libopus-0-dll-missing-audio-and-native = 缺少 libopus-0.dll；音频和原生触觉不可用
 # Parameters: $error
 dependencies-could-not-read-installation-result = 无法读取安装结果：{ $error }
@@ -292,8 +292,8 @@ gui-native-haptics-test = 原生触觉测试（1 秒）
 gui-classic-rumble-test = 传统震动测试（1 秒）
 gui-restore-controller-visibility = 恢复手柄可见性
 gui-minimize-to-tray = 最小化到托盘
-gui-exit-opends = 退出 OpenDS
-gui-start-bridging-when-opends-opens = 打开 OpenDS 时自动开始桥接
+gui-exit-corda = 退出 Corda
+gui-start-bridging-when-corda-opens = 打开 Corda 时自动开始桥接
 gui-run-in-the-tray-at-windows-sign = 登录 Windows 时在托盘运行
 gui-reconnect-automatically = 断线后自动重连
 gui-hide-the-physical-controller-to-avoid-duplicate = 隐藏真实手柄，避免重复输入
@@ -309,7 +309,7 @@ gui-headphones = 耳机
 gui-enable-hidhide-device-hiding = 启用 HidHide 设备隐藏
 gui-add-application = 添加程序
 gui-remove-selected = 移除选中
-gui-allow-opends-access = 允许 OpenDS 访问
+gui-allow-corda-access = 允许 Corda 访问
 gui-check-again = 重新检查
 gui-install-usb-ip-win2 = 安装 USB/IP Win2
 gui-install-hidhide = 安装 HidHide
@@ -354,7 +354,7 @@ gui-speaker-haptics-buffer-blocks = 扬声器/触觉缓存 · 块
 gui-microphone-safety-buffer-ms = 麦克风安全缓冲 · ms
 gui-application-whitelist = 应用白名单
 gui-listed-applications-can-still-see-the-physical = 列表中的程序仍能看见真实手柄；游戏通常无需添加。
-gui-stopping-the-bridge-restores-the-hiding-settings = 退出桥接会恢复由 OpenDS 修改的隐藏状态。
+gui-stopping-the-bridge-restores-the-hiding-settings = 退出桥接会恢复由 Corda 修改的隐藏状态。
 gui-application-log = 运行日志
 gui-port-must-be-1-65535 = 端口必须为 1–65535
 gui-buffer-must-be-1-128-blocks = 缓冲块必须为 1–128
@@ -390,7 +390,7 @@ gui-dependencies-are-ready = 运行依赖正常
 gui-settings-saved-applied-the-next-time-bridging = 设置已保存，下次启动桥接生效
 gui-select-a-whitelist-entry-first = 请先选择一个白名单条目
 gui-could-not-change-hidhide-state = 写入 HidHide 开关失败
-gui-opends-ui-test-simulated-signals = OpenDS · 界面测试（模拟信号）
+gui-corda-ui-test-simulated-signals = Corda · 界面测试（模拟信号）
 gui-waiting-for-controller = 等待手柄连接
 gui-tray-startup-did-not-display-the-waiting = 托盘启动时未显示等待手柄状态
 gui-state-unavailable = 状态不可用
@@ -410,7 +410,7 @@ gui-could-not-create-the-ui-status-timer = 无法创建界面状态定时器
 
 ## gui close
 
-gui-close-close-the-opends-window = 关闭 OpenDS 窗口？
+gui-close-close-the-corda-window = 关闭 Corda 窗口？
 gui-close-minimizing-to-the-tray-keeps-bridging-and = 最小化到托盘会保持桥接与采集运行。
     退出将停止桥接、结束文件记录并恢复设备可见性。
 gui-close-remember-my-choice = 记住我的选项
@@ -477,17 +477,17 @@ main-use-startup-enable-disable-status = 使用 startup enable / disable / statu
 main-windows-sign-in-startup = Windows 登录自启：{ $state }
 main-enabled = 开启
 main-disabled = 关闭
-main-opends-opends-gui-settings-and-tray-default = OpenDS
-    { "  " }opends gui                 设置与托盘（默认）
-    { "  " }opends bridge [秒数]        前台桥接；省略或 0 表示持续运行，Ctrl+C 停止
-    { "  " }opends restore             恢复未完成的 HidHide 会话
-    { "  " }opends doctor              依赖诊断（只读）
-    { "  " }opends list                枚举物理蓝牙 DualSense
-    { "  " }opends probe               读取一帧输入（不写设备）
+main-corda-corda-gui-settings-and-tray-default = Corda
+    { "  " }corda gui                 设置与托盘（默认）
+    { "  " }corda bridge [秒数]        前台桥接；省略或 0 表示持续运行，Ctrl+C 停止
+    { "  " }corda restore             恢复未完成的 HidHide 会话
+    { "  " }corda doctor              依赖诊断（只读）
+    { "  " }corda list                枚举物理蓝牙 DualSense
+    { "  " }corda probe               读取一帧输入（不写设备）
 main-gui-creation-icons-event-loop-and-clean = GUI 创建、图标加载、事件循环和正常退出检查通过
 main-no-input-received-within-500-ms = 500ms 内无输入
 # Parameters: $command
-main-unknown-command-use-opends-help = 未知命令：{ $command }；使用 opends --help
+main-unknown-command-use-corda-help = 未知命令：{ $command }；使用 corda --help
 main-hidhide-recovery-succeeded-and-was-verified = HidHide 恢复成功且回读一致
 main-no-hidhide-session-needs-recovery = 没有待恢复的 HidHide 会话
 main-seconds-must-be-a-non-negative-integer = 秒数必须为非负整数
@@ -544,7 +544,7 @@ monitor-view-seconds = { $seconds } 秒
 monitor-view-could-not-create-drawing-canvas = 创建绘制区域失败
 # Parameters: $error
 monitor-view-could-not-save-monitor-preferences = 监视设置保存失败：{ $error }
-monitor-view-opends-live-monitor = OpenDS · 实时监视
+monitor-view-corda-live-monitor = Corda · 实时监视
 monitor-view-could-not-create-separate-window = 独立窗口创建失败
 monitor-view-dock-window = 收回窗口
 monitor-view-stop-capture = 停止采集
@@ -587,11 +587,11 @@ monitor-view-headphone-route = 耳机路由
 monitor-view-source-original-level-forwarded-db = 源：原始电平 · 转发：+{ $gain } dB{ $limiter }
 monitor-view-limited = { " " }/ 限幅
 monitor-view-blue-source-orange-forwarded-fixed-100 = 蓝色源信号 / 橙色转发 · 固定 ±100%
-monitor-view-opends-file-recording-stopped = OpenDS · 文件记录已停止
+monitor-view-corda-file-recording-stopped = Corda · 文件记录已停止
 
 ## persistence
 
-persistence-opends-is-already-running-use-its-existing = OpenDS 已在运行；请从现有托盘实例操作。
+persistence-corda-is-already-running-use-its-existing = Corda 已在运行；请从现有托盘实例操作。
 # Parameters: $error
 persistence-could-not-create-process-lock = 无法创建进程锁：{ $error }
 
@@ -758,4 +758,20 @@ update-latest = 更新版本
 
 update-github = 前往 GitHub 下载
 
-update-gitee = 前往 Gitee 下载（国内用户推荐）
+capture-settings-title = 截图与录像
+capture-settings-description = Create 按钮、最近游戏画面以及截图和录像的保存位置。
+settings-create-button = Create 按钮
+settings-recent-gameplay = 最近游戏画面
+settings-capture-folder = 保存位置
+capture-enabled = 使用 Create 按钮进行截取（短按：截取菜单，长按：截图）
+capture-touchpad-create = 点击触摸板左半部分时向游戏发送 Create
+capture-create-note = 启用截取后，游戏不会收到 Create 按钮。
+capture-replay = 桥接运行时保留最近游戏画面
+capture-buffer-length = 缓存时长
+capture-minutes-unit = 分钟
+capture-buffer-note = 15 分钟以内保存在内存中（每分钟：1080p 约 77 MB，720p 约 35 MB）；30 和 60 分钟使用磁盘。
+capture-folder-choose = 选择…
+capture-folder-default = 默认
+capture-folder-note = 留空则使用 图片\Corda 和 视频\Corda。
+capture-folder-title = 选择截图和录像的保存位置
+capture-resolution = 分辨率（片段与录像）

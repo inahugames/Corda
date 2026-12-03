@@ -1,6 +1,6 @@
 //! 配置结构与默认值。
 //!
-//! 解析 UTF-8 INI 的 `[opends]` 段（兼容旧 `[ds5]`），再做范围钳制。
+//! 解析 UTF-8 INI 的 `[corda]` 段（兼容旧 `[ds5]`），再做范围钳制。
 
 use std::{
     fmt,
@@ -125,6 +125,38 @@ pub struct Config {
     pub monitor_sample_hz: u32,
     pub monitor_fps: u32,
     pub monitor_seconds: u32,
+    /// Create opens the capture bar (short press) or takes a screenshot (hold).
+    pub share_enabled: bool,
+    /// Clicking the left half of the touchpad sends Create to the game instead.
+    pub share_touchpad_create: bool,
+    pub share_pause_game: bool,
+    /// Capture folder; empty uses Pictures\Corda and Videos\Corda.
+    pub share_folder: String,
+    /// Keep the last minutes of gameplay for "Recent gameplay".
+    pub share_replay: bool,
+    /// Length of that buffer in minutes: 1, 5, 15, 30 or 60.
+    pub share_replay_minutes: u32,
+    /// Clip and recording resolution in lines: 480, 720, 1080, 1440 or 2160.
+    pub share_resolution: u32,
+    /// Main window fills the screen like a console menu.
+    pub console_fullscreen: bool,
+    /// Soft clicks when moving through the main window.
+    pub console_sounds: bool,
+    /// Start the bridge by itself when a DualSense connects over Bluetooth.
+    pub auto_bridge: bool,
+    /// "Bridge started" and "Low battery" on the controller speaker.
+    pub controller_sounds: bool,
+    /// Pulse the controller's mute light while the battery is low.
+    pub mute_light_low_battery: bool,
+    /// Level of the controller notification sounds, 0..=100.
+    pub controller_sound_volume: u8,
+    /// Custom sound files; empty uses the built-in sound.
+    pub sound_bridge_started: String,
+    pub sound_low_battery: String,
+    pub sound_open_bar: String,
+    pub sound_screenshot: String,
+    pub sound_navigate: String,
+    pub sound_select: String,
 }
 
 impl Default for Config {
@@ -170,6 +202,25 @@ impl Default for Config {
             monitor_sample_hz: 100,
             monitor_fps: 60,
             monitor_seconds: 60,
+            share_enabled: true,
+            share_touchpad_create: false,
+            share_pause_game: true,
+            share_folder: String::new(),
+            share_replay: true,
+            share_replay_minutes: 5,
+            share_resolution: 1080,
+            console_fullscreen: false,
+            console_sounds: true,
+            auto_bridge: true,
+            controller_sounds: true,
+            mute_light_low_battery: true,
+            controller_sound_volume: 80,
+            sound_bridge_started: String::new(),
+            sound_low_battery: String::new(),
+            sound_open_bar: String::new(),
+            sound_screenshot: String::new(),
+            sound_navigate: String::new(),
+            sound_select: String::new(),
         }
     }
 }
@@ -214,8 +265,57 @@ impl Config {
         if ![15, 30, 60].contains(&self.monitor_fps) {
             self.monitor_fps = 60;
         }
+        if !crate::replay_store::BUFFER_MINUTES.contains(&self.share_replay_minutes) {
+            self.share_replay_minutes = 5;
+        }
+        if !crate::replay_store::RESOLUTIONS.contains(&self.share_resolution) {
+            self.share_resolution = 1080;
+        }
         if ![30, 60, 120, 300, 600, 900].contains(&self.monitor_seconds) {
             self.monitor_seconds = 60;
+        }
+    }
+
+    pub fn share_settings(&self) -> crate::share::Settings {
+        crate::share::Settings {
+            enabled: self.share_enabled,
+            touchpad_create: self.share_touchpad_create,
+            folder: self.share_folder.clone(),
+            pause_game: self.share_pause_game,
+        }
+    }
+
+    pub fn sound_settings(&self) -> crate::sounds::Settings {
+        crate::sounds::Settings {
+            interface: self.console_sounds,
+            controller: self.controller_sounds,
+            files: [
+                self.sound_bridge_started.clone(),
+                self.sound_low_battery.clone(),
+                self.sound_open_bar.clone(),
+                self.sound_screenshot.clone(),
+                self.sound_navigate.clone(),
+                self.sound_select.clone(),
+            ],
+            controller_volume: self.controller_sound_volume.min(100),
+        }
+    }
+    pub fn sound_file(&mut self, sound: crate::sounds::Sound) -> &mut String {
+        match sound {
+            crate::sounds::Sound::BridgeStarted => &mut self.sound_bridge_started,
+            crate::sounds::Sound::LowBattery => &mut self.sound_low_battery,
+            crate::sounds::Sound::OpenBar => &mut self.sound_open_bar,
+            crate::sounds::Sound::Screenshot => &mut self.sound_screenshot,
+            crate::sounds::Sound::Navigate => &mut self.sound_navigate,
+            crate::sounds::Sound::Select => &mut self.sound_select,
+        }
+    }
+
+    pub fn replay_settings(&self) -> crate::replay::Settings {
+        crate::replay::Settings {
+            enabled: self.share_replay,
+            minutes: self.share_replay_minutes,
+            lines: self.share_resolution,
         }
     }
 
@@ -228,17 +328,20 @@ impl Config {
         // 兼容已有便携配置；新配置统一放在用户可写目录。
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
-                let portable = dir.join("opends.ini");
-                if portable.is_file() {
-                    return portable;
+                // A portable OpenDS folder keeps its old file name.
+                for name in ["corda.ini", "opends.ini"] {
+                    let portable = dir.join(name);
+                    if portable.is_file() {
+                        return portable;
+                    }
                 }
             }
         }
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("OpenDS")
-            .join("opends.ini")
+            .join("Corda")
+            .join("corda.ini")
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -268,8 +371,9 @@ impl Config {
                 continue;
             }
             if line.starts_with('[') {
-                section_ok =
-                    line.eq_ignore_ascii_case("[ds5]") || line.eq_ignore_ascii_case("[opends]");
+                section_ok = line.eq_ignore_ascii_case("[ds5]")
+                    || line.eq_ignore_ascii_case("[corda]")
+                    || line.eq_ignore_ascii_case("[opends]");
                 continue;
             }
             if !section_ok {
@@ -401,6 +505,25 @@ impl Config {
                 "monitor_sample_hz" => number!(monitor_sample_hz),
                 "monitor_fps" => number!(monitor_fps),
                 "monitor_seconds" => number!(monitor_seconds),
+                "share_enabled" => boolean!(share_enabled),
+                "share_touchpad_create" => boolean!(share_touchpad_create),
+                "share_pause_game" => boolean!(share_pause_game),
+                "share_folder" => cfg.share_folder = value.to_owned(),
+                "share_replay" => boolean!(share_replay),
+                "share_replay_minutes" => number!(share_replay_minutes),
+                "share_resolution" => number!(share_resolution),
+                "console_fullscreen" => boolean!(console_fullscreen),
+                "console_sounds" => boolean!(console_sounds),
+                "auto_bridge" => boolean!(auto_bridge),
+                "controller_sounds" => boolean!(controller_sounds),
+                "mute_light_low_battery" => boolean!(mute_light_low_battery),
+                "controller_sound_volume" => number!(controller_sound_volume),
+                "sound_bridge_started" => cfg.sound_bridge_started = value.to_owned(),
+                "sound_low_battery" => cfg.sound_low_battery = value.to_owned(),
+                "sound_open_bar" => cfg.sound_open_bar = value.to_owned(),
+                "sound_screenshot" => cfg.sound_screenshot = value.to_owned(),
+                "sound_navigate" => cfg.sound_navigate = value.to_owned(),
+                "sound_select" => cfg.sound_select = value.to_owned(),
                 _ => {}
             }
         }
@@ -432,7 +555,7 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let mut s = format!("[opends]\nconfig_version={}\n", Self::FORMAT_VERSION);
+        let mut s = format!("[corda]\nconfig_version={}\n", Self::FORMAT_VERSION);
         for (key, value) in self.commands.fields() {
             s.push_str(&format!("command_{key}={value}\n"));
         }
@@ -476,7 +599,26 @@ impl Config {
             hidhide_directory,
             monitor_sample_hz,
             monitor_fps,
-            monitor_seconds
+            monitor_seconds,
+            share_enabled,
+            share_touchpad_create,
+            share_pause_game,
+            share_folder,
+            share_replay,
+            share_replay_minutes,
+            share_resolution,
+            console_fullscreen,
+            console_sounds,
+            auto_bridge,
+            controller_sounds,
+            mute_light_low_battery,
+            controller_sound_volume,
+            sound_bridge_started,
+            sound_low_battery,
+            sound_open_bar,
+            sound_screenshot,
+            sound_navigate,
+            sound_select
         );
         if [
             &self.device_path,
@@ -553,10 +695,8 @@ mod tests {
     }
     #[test]
     fn dependency_directories_round_trip_reset_and_reject_ini_injection() {
-        let path = std::env::temp_dir().join(format!(
-            "opends-directory-config-{}.ini",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("corda-directory-config-{}.ini", std::process::id()));
         let mut cfg = Config {
             usbip_directory: r"D:\软件 空格\USB=ip".into(),
             hidhide_directory: r"D:\软件\HidHide".into(),
@@ -581,7 +721,7 @@ mod tests {
         cfg.save(&path).unwrap();
         let reset = Config::load(&path).unwrap();
         assert!(reset.usbip_directory.is_empty() && reset.hidhide_directory.is_empty());
-        assert!(Config::parse("[opends]\nport=3241")
+        assert!(Config::parse("[corda]\nport=3241")
             .unwrap()
             .usbip_directory
             .is_empty());
@@ -591,7 +731,7 @@ mod tests {
     fn language_defaults_to_system_and_round_trips_unknown_preferences() {
         assert_eq!(Config::default().language, "auto");
         let path =
-            std::env::temp_dir().join(format!("opends-language-config-{}.ini", std::process::id()));
+            std::env::temp_dir().join(format!("corda-language-config-{}.ini", std::process::id()));
         for code in ["auto", "en-US", "zh-CN", "de-DE"] {
             let cfg = Config {
                 language: code.into(),
@@ -620,7 +760,7 @@ mod tests {
             CloseAction::Ask
         );
         let path =
-            std::env::temp_dir().join(format!("opends-close-action-{}.ini", std::process::id()));
+            std::env::temp_dir().join(format!("corda-close-action-{}.ini", std::process::id()));
         for action in [CloseAction::Tray, CloseAction::Exit, CloseAction::Ask] {
             let cfg = Config {
                 close_action: action,
@@ -648,7 +788,7 @@ mod tests {
     fn parse_rejects_bad_values_and_ignores_other_sections() {
         assert!(Config::parse("reconnect=perhaps").is_err());
         assert!(Config::parse("port=abc").is_err());
-        let c = Config::parse("[other]\nport=9000\n[opends]\nbuffer=2\nauto_start=1\n").unwrap();
+        let c = Config::parse("[other]\nport=9000\n[corda]\nbuffer=2\nauto_start=1\n").unwrap();
         assert_eq!(c.port, 3241);
         assert_eq!(c.buffer, 2);
         assert!(c.auto_start);
@@ -664,10 +804,8 @@ mod tests {
         assert_eq!(crate::audio_thread::audio_state(&game, &cfg, true).0[4], 0);
         cfg.headphone_volume_override = true;
         cfg.headphone_override_volume = 96;
-        let path = std::env::temp_dir().join(format!(
-            "opends-volume-migration-{}.ini",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("corda-volume-migration-{}.ini", std::process::id()));
         cfg.save(&path).unwrap();
         let mut saved = Config::load(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -690,7 +828,7 @@ mod tests {
 
         let cfg = Config::parse("headphone_volume_override=true\nheadphone_volume=200").unwrap();
         let path =
-            std::env::temp_dir().join(format!("opends-headphones-{}.ini", std::process::id()));
+            std::env::temp_dir().join(format!("corda-headphones-{}.ini", std::process::id()));
         cfg.save(&path).unwrap();
         let loaded = Config::load(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -735,7 +873,7 @@ mod tests {
         );
         let c = Config::parse("microphone_buffer_ms=160\nbuffer=4").unwrap();
         let path =
-            std::env::temp_dir().join(format!("opends-mic-buffer-{}.ini", std::process::id()));
+            std::env::temp_dir().join(format!("corda-mic-buffer-{}.ini", std::process::id()));
         c.save(&path).unwrap();
         let saved = Config::load(&path).unwrap();
         assert_eq!(saved.microphone_buffer_ms, 160);
@@ -752,7 +890,7 @@ mod tests {
             50
         );
         assert!(Config::parse("microphone_gain_db=-1").is_err());
-        let path = std::env::temp_dir().join(format!("opends-gain-{}.ini", std::process::id()));
+        let path = std::env::temp_dir().join(format!("corda-gain-{}.ini", std::process::id()));
         let cfg = Config {
             microphone_gain_db: 24,
             ..Default::default()
@@ -774,7 +912,7 @@ mod theme_tests {
             ("theme=light", ThemeMode::Light),
             ("theme=dark", ThemeMode::Dark),
         ] {
-            let c = Config::parse(&format!("[opends]\n{raw}\n")).unwrap();
+            let c = Config::parse(&format!("[corda]\n{raw}\n")).unwrap();
             assert_eq!(c.theme, expected);
             assert_eq!(ThemeMode::from_index(c.theme.index()), expected);
             assert_eq!(ThemeMode::parse(&c.theme.to_string()), expected);

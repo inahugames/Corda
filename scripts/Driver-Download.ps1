@@ -44,7 +44,7 @@ function Receive-DriverDownload {
         }
         $client = New-Object Net.Http.HttpClient($handler)
         $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
-        $client.DefaultRequestHeaders.UserAgent.ParseAdd('OpenDS/0.1')
+        $client.DefaultRequestHeaders.UserAgent.ParseAdd('Corda/0.1')
         $deadline.CancelAfter([TimeSpan]::FromSeconds($TimeoutSeconds))
         $response = $client.GetAsync($Uri, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $deadline.Token).GetAwaiter().GetResult()
         # .NET Framework streams may ignore a ReadAsync cancellation token after

@@ -69,7 +69,7 @@ def main():
         patch = temp / "opends-viiper.patch"
         patch.write_bytes(patch_bytes)
         shutil.copytree(baseline, applied)
-        # Isolate from OpenDS's parent repository so git apply cannot skip paths.
+        # Isolate from Corda's parent repository so git apply cannot skip paths.
         run("git", "init", "--quiet", cwd=applied)
         run("git", "apply", "--check", str(patch), cwd=applied)
         run("git", "apply", str(patch), cwd=applied)

@@ -1,6 +1,6 @@
 # Third-party components
 
-OpenDS is distributed under GPL-3.0-or-later (see LICENSE).
+Corda is distributed under GPL-3.0-or-later (see LICENSE).
 
 | Component | Version | License / source |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ OpenDS is distributed under GPL-3.0-or-later (see LICENSE).
 
 VIIPER's Go dependency notices are included in licenses/VIIPER-dependencies.txt.
 Rust crate license files are collected by the release script. The matching source
-archive contains OpenDS sources, Cargo.lock, and the VIIPER v1.0.1 source archive.
+archive contains Corda sources, Cargo.lock, and the VIIPER v1.0.1 source archive.
 The modified runtime's complete source is included in `vendor/viiper-source`,
 with changes documented in `OPENDS-PATCH.md` and an applicable upstream diff in
 `vendor/opends-viiper.patch`. `vendor/viiper/build-info.json` records the DLL and

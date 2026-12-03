@@ -213,7 +213,7 @@ impl BridgeController {
         self.state = state.clone();
         self.worker = Some(
             std::thread::Builder::new()
-                .name("opends-bridge".into())
+                .name("corda-bridge".into())
                 .spawn(move || {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         run(cfg, &state, limit)
@@ -708,6 +708,18 @@ fn run_session(
     {
         return Ok(());
     }
+    crate::share::configure(cfg.share_settings());
+    crate::replay::configure(cfg.replay_settings());
+    // Record recent gameplay only while the controller is bridged.
+    struct ReplayActive;
+    impl Drop for ReplayActive {
+        fn drop(&mut self) {
+            crate::replay::set_active(false);
+        }
+    }
+    crate::replay::set_active(true);
+    let _replay_active = ReplayActive;
+    let mut share_filter = crate::share::ShareFilter::default();
     let mut guide = InitialGuide {
         ready: false,
         released_at: None,
@@ -740,6 +752,7 @@ fn run_session(
         return Err(crate::tr!(bridge_viiper_does_not_support_the_usb_audio).into());
     }
     let audio = AudioSession::new(cfg.buffer as usize);
+    let mut mute = crate::mic_mute::Mute::start();
     #[cfg(feature = "paired-feedback-experiment")]
     let _ = audio
         .paired_device_buffer
@@ -858,6 +871,7 @@ fn run_session(
         crate::i18n::MessageId::bridge_bridge_connected_input_output_and_audio_are,
         crate::tr!(bridge_bridge_connected_input_output_and_audio_are),
     );
+    crate::sounds::controller(crate::sounds::Sound::BridgeStarted);
     let mut last_valid = Instant::now();
     let mut last_stats = Instant::now();
     #[cfg(all(feature = "hid-drop-experiment", feature = "feedback-timing-trace"))]
@@ -976,7 +990,12 @@ fn run_session(
                                     .pcm(if forwarded { 4 } else { 3 }, 1, 48000, pcm)
                             },
                             |frame| {
-                                let ok = session.device.send_microphone(frame);
+                                // Muted: the virtual mic stays, but hears silence.
+                                let ok = if crate::mic_mute::muted() {
+                                    session.device.send_microphone(&[0; 192])
+                                } else {
+                                    session.device.send_microphone(frame)
+                                };
                                 if ok {
                                     state.monitor.mic_usb_frames.fetch_add(1, Ordering::Relaxed);
                                 }
@@ -1005,6 +1024,22 @@ fn run_session(
                 }
                 if let Some(mut usb) = report.usb_payload() {
                     guide.apply(&mut usb, attached_at.elapsed());
+                    mute.filter(&mut usb, microphone.is_some());
+                    let battery = state
+                        .monitor
+                        .battery
+                        .snapshot()
+                        .view(state.monitor.battery.now());
+                    if mute
+                        .update(
+                            battery.percent,
+                            battery.status == crate::battery::Status::Discharging,
+                        )
+                        .is_some()
+                    {
+                        audio.refresh_mute_light();
+                    }
+                    crate::share::filter(&mut share_filter, &mut usb, attached_at.elapsed());
                     if !session.device.send_raw_report(&usb) {
                         return Err(crate::tr!(bridge_could_not_submit_virtual_device_input).into());
                     }

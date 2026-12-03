@@ -332,9 +332,18 @@ impl AudioSession {
         // A stop report may arrive only once, so it must survive contention.
         if let Ok(mut s) = self.output.lock() {
             merge_output(&mut s, &p);
+            // Corda owns the mute light (mic state, low battery).
+            crate::mic_mute::apply(&mut s);
             if p[1] & 8 != 0 {
                 self.light_reset.store(true, Ordering::Release);
             }
+            self.revision.fetch_add(1, Ordering::Release);
+        }
+    }
+    /// Sends the current mute light with the next output report.
+    pub fn refresh_mute_light(&self) {
+        if let Ok(mut s) = self.output.lock() {
+            crate::mic_mute::apply(&mut s);
             self.revision.fetch_add(1, Ordering::Release);
         }
     }
@@ -644,7 +653,7 @@ fn spawn_with_sink<S: OutputSink>(
     cfg: Config,
 ) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
-        .name("opends-output".into())
+        .name("corda-output".into())
         .spawn(move || {
             let stats = session.stats.clone();
             let _priority = cfg
@@ -751,10 +760,14 @@ fn spawn_with_sink<S: OutputSink>(
                     }
                 }
                 let consume = warmup == 0 || classic_test;
-                let pcm = (consume
+                let mut has_pcm = consume
                     && (std::mem::take(&mut pending_pcm)
-                        || session.pcm.read_into(generation, &mut pcm_block)))
-                .then_some(&pcm_block[..]);
+                        || session.pcm.read_into(generation, &mut pcm_block));
+                // Corda's own notification sounds share the speaker stream.
+                if consume && crate::sounds::mix_into(&mut pcm_block, has_pcm) {
+                    has_pcm = true;
+                }
+                let pcm = has_pcm.then_some(&pcm_block[..]);
                 let native = (consume
                     && (std::mem::take(&mut pending_haptics)
                         || session.haptics.read_into(generation, &mut haptic_block)))

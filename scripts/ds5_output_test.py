@@ -44,7 +44,7 @@ def main():
     action = sys.argv[1] if len(sys.argv) > 1 else "red"
     dev = find_virtual()
     if not dev:
-        print("未找到虚拟设备（IN=64）。请先运行 opends.exe bridge")
+        print("未找到虚拟设备（IN=64）。请先运行 corda.exe bridge")
         return 1
     print(f"虚拟设备: IN={dev['in_len']} OUT={dev['out_len']}")
 

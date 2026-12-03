@@ -120,7 +120,7 @@ pub fn directory() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
-        .join("OpenDS/locales")
+        .join("Corda/locales")
 }
 pub fn languages_in(dir: &Path) -> Vec<Language> {
     let english = english_catalog();
@@ -361,7 +361,7 @@ mod tests {
     use super::*;
     fn temp() -> PathBuf {
         let p = std::env::temp_dir().join(format!(
-            "opends-language-{}-{}",
+            "corda-language-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -374,7 +374,7 @@ mod tests {
     fn german(body: &str) -> String {
         let required = [
             "language-restart-title = Sprache anwenden",
-            "language-restart-message = OpenDS neu starten, um { $language } zu verwenden.",
+            "language-restart-message = Corda neu starten, um { $language } zu verwenden.",
             "language-restart-bridge = Der virtuelle Controller wird kurz getrennt; Aufzeichnungen werden beendet.",
             "language-restart-later = &Später", "language-restart-now = Jetzt &neu starten",
         ];
@@ -451,7 +451,7 @@ mod tests {
     }
     #[test]
     fn fluent_selectors_and_references_work_and_cycles_or_wrong_parameters_are_rejected() {
-        let text = german("-product = OpenDS\nlanguage-restart-message = { -product }: { $language }\nitems = { $count ->\n    [one] One item\n   *[other] { $count } items\n    }");
+        let text = german("-product = Corda\nlanguage-restart-message = { -product }: { $language }\nitems = { $count ->\n    [one] One item\n   *[other] { $count } items\n    }");
         let c = language_pack::parse(&text).unwrap();
         assert_eq!(language_pack::compare(&c, &english_catalog()).unwrap(), 5);
         let b = bundle("de-DE", &text).unwrap();
@@ -508,7 +508,7 @@ mod tests {
         args.set("language", "Deutsch");
         assert_eq!(
             l.format_key("language-restart-message", Some(&args)),
-            "Restart OpenDS to use Deutsch."
+            "Restart Corda to use Deutsch."
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

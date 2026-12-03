@@ -24,15 +24,15 @@ fn show(parent: HWND, test: Option<(i32, bool)>) -> Result<Decision, String> {
     let response = crate::theme_dialog::show(
         parent,
         crate::theme_dialog::Request {
-            title: "OpenDS",
+            title: "Corda",
             message: &format!(
                 "{}\n\n{}",
-                crate::tr!(gui_close_close_the_opends_window),
+                crate::tr!(gui_close_close_the_corda_window),
                 crate::tr!(gui_close_minimizing_to_the_tray_keeps_bridging_and)
             ),
             buttons: &[
                 (TRAY, crate::tr!(gui_minimize_to_tray)),
-                (EXIT, crate::tr!(gui_exit_opends)),
+                (EXIT, crate::tr!(gui_exit_corda)),
                 (IDCANCEL, crate::tr!(audio_test_view_cancel)),
             ],
             default: TRAY,

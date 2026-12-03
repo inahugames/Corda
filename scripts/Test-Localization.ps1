@@ -1,15 +1,15 @@
 [CmdletBinding()]
 param(
-    [string]$Executable = (Join-Path $PSScriptRoot '../target/release/opends.exe'),
+    [string]$Executable = (Join-Path $PSScriptRoot '../target/release/corda.exe'),
     [string]$BaselineExecutable
 )
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $exe = [IO.Path]::GetFullPath($Executable)
-$fixture = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) ('OpenDS-language-validation-' + [Guid]::NewGuid().ToString('N'))))
+$fixture = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) ('Corda-language-validation-' + [Guid]::NewGuid().ToString('N'))))
 $tempPrefix = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
 if (!$fixture.StartsWith($tempPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid fixture location.' }
-New-Item -ItemType Directory -Path (Join-Path $fixture 'OpenDS') -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $fixture 'Corda') -Force | Out-Null
 $names = @('LOCALAPPDATA','OPENDS_UI_SMOKE_LANGUAGE','OPENDS_UI_SMOKE_DPI','OPENDS_UI_SMOKE_EXPAND','OPENDS_UI_SMOKE_SKIP_DIALOGS','OPENDS_UI_SMOKE_SECONDS','OPENDS_UI_SMOKE_PAGE','OPENDS_UI_SMOKE_RESTART_PARENT')
 $original = @{}
 foreach ($name in $names) { $original[$name] = [Environment]::GetEnvironmentVariable($name) }
@@ -40,7 +40,7 @@ function Invoke-UiCheck([string]$Path, [string]$Locale, [int]$Dpi, [bool]$Expand
     $process.WaitForExit()
     if ($process.ExitCode -ne 0) { throw ($case + ': ' + (Get-Content -LiteralPath $stderr -Raw)) }
     if ($Restart) {
-        $marker = Join-Path ([IO.Path]::GetTempPath()) ('opends-restart-smoke-' + $process.Id + '.done')
+        $marker = Join-Path ([IO.Path]::GetTempPath()) ('corda-restart-smoke-' + $process.Id + '.done')
         $deadline = [DateTime]::UtcNow.AddSeconds(25)
         while (!(Test-Path -LiteralPath $marker) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
         if (!(Test-Path -LiteralPath $marker)) { throw 'Restarted test process did not finish.' }
@@ -59,7 +59,7 @@ try {
     $env:LOCALAPPDATA = $fixture
     Remove-Item Env:OPENDS_UI_SMOKE_RESTART_PARENT -ErrorAction SilentlyContinue
     foreach ($locale in @('zh-CN','en-US')) {
-        Set-Content -LiteralPath (Join-Path $fixture 'OpenDS/opends.ini') -Value ('[opends]' + "`nlanguage=" + $locale) -Encoding utf8
+        Set-Content -LiteralPath (Join-Path $fixture 'Corda/corda.ini') -Value ('[corda]' + "`nlanguage=" + $locale) -Encoding utf8
         foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'locales') -Filter '*.ftl')) {
             $check = Start-Process -FilePath $exe -ArgumentList @('language','check',('"' + $file.FullName + '"')) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $fixture 'check-out.txt') -RedirectStandardError (Join-Path $fixture 'check-err.txt')
             if (!$check.WaitForExit(15000) -or $check.ExitCode -ne 0) { throw ('Language validation failed: ' + $file.Name) }

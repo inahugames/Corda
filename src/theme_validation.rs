@@ -8,7 +8,7 @@ use crate::{
 /// No dialogs, input injection, rendering clock or bridge session is started.
 pub(super) fn background_response() -> Result<(), String> {
     let foreground = unsafe { GetForegroundWindow() };
-    let path = std::env::temp_dir().join(format!("opends-background-{}.ini", std::process::id()));
+    let path = std::env::temp_dir().join(format!("corda-background-{}.ini", std::process::id()));
     let app = App::build(Config::default(), path, None, true, true)?;
     app.tray.set_visibility(false);
     let hwnd = theme::hwnd(&app.window.handle);
@@ -461,7 +461,7 @@ impl App {
                 let r = crate::theme_dialog::show(
                     hwnd,
                     Request {
-                        title: "OpenDS · UI test",
+                        title: "Corda · UI test",
                         message: "Keyboard validation",
                         buttons: &[(IDCANCEL, "&Later"), (100, "&Restart now")],
                         default: 100,

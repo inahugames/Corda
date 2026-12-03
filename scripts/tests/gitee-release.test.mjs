@@ -16,8 +16,8 @@ function fixture() {
   const receipt = { tag, commit: verification.commit, tag_object: verification.tag_object,
     authorized_primary_fingerprint: FINGERPRINT };
   const files = new Map([
-    ['OpenDS-0.2.0-windows-x64.zip', Buffer.from('binary')],
-    ['OpenDS-0.2.0-source.zip', Buffer.from('source')],
+    ['Corda-0.2.0-windows-x64.zip', Buffer.from('binary')],
+    ['Corda-0.2.0-source.zip', Buffer.from('source')],
     ['TAG-SIGNATURE.json', Buffer.from(JSON.stringify(receipt))],
   ]);
   files.set('SHA256SUMS.txt', Buffer.from([...files].map(([name, bytes]) => `${hash(bytes)}  ./${name}\n`).join('')));
@@ -31,7 +31,7 @@ function fixture() {
     calls.push({ url, ...options });
     if (url.includes('/git/ref/tags/')) return json({ object: { type: 'tag', sha: verification.tag_object } });
     if (url.startsWith('https://api.github.com/') && url.includes('/releases/tags/')) {
-      return json({ tag_name: tag, name: 'OpenDS 0.2.0', body: 'Published release', draft: false,
+      return json({ tag_name: tag, name: 'Corda 0.2.0', body: 'Published release', draft: false,
         prerelease: false, assets: [...files.keys()].map(name => ({ name })) });
     }
     if (url.startsWith(`https://github.com/${GITHUB}/releases/download/${tag}/`)) return files.get(url.split('/').at(-1));
@@ -89,7 +89,7 @@ test('Gitee HTTP 200 null for an absent release is handled like HTTP 404', async
 
 test('partial upload fails the job and a rerun only fills missing assets', async () => {
   const f = fixture();
-  f.failUpload('OpenDS-0.2.0-source.zip');
+  f.failUpload('Corda-0.2.0-source.zip');
   await assert.rejects(f.run(), /HTTP 503/);
   assert.equal(f.assets.length, 1);
   f.failUpload('');
@@ -172,7 +172,7 @@ test('moved mirror tag prevents all writes', async () => {
 
 test('invalid owner signature receipt and corrupted archives are rejected', () => {
   const f = fixture();
-  f.files.set('OpenDS-0.2.0-source.zip', Buffer.from('tampered'));
+  f.files.set('Corda-0.2.0-source.zip', Buffer.from('tampered'));
   assert.throws(() => verifyAssets(tag, verification, f.files), /Checksum mismatch/);
   assert.throws(() => verifyAssets(tag, { ...verification, fingerprint: 'wrong' }, f.files), /signature verification/);
 });
@@ -315,7 +315,7 @@ test('request diagnostics identify the original endpoint and safe error code wit
     throw Object.assign(new Error('secret-token signed-url'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } });
   } });
   await assert.rejects(request(`${api}/releases?secret-token=signed-url`), error => {
-    assert.match(error.message, /GET gitee.com\/api\/v5\/repos\/Jac0b_Shi\/OpenDS\/releases/);
+    assert.match(error.message, /GET gitee.com\/api\/v5\/repos\/Jac0b_Shi\/Corda\/releases/);
     assert.match(error.message, /UND_ERR_CONNECT_TIMEOUT/);
     assert.doesNotMatch(error.message, /secret-token|signed-url/);
     return true;
