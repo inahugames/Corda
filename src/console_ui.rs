@@ -38,6 +38,9 @@ use winapi::{
 
 /// Logical canvas the screens are laid out on; scaled to fit the window.
 const W: f32 = 1280.;
+/// The band the settings rows scroll in (below the title, above the hints).
+const LIST_TOP: f32 = 176.;
+const LIST_BOTTOM: f32 = 726.;
 const H: f32 = 800.;
 const FRAME_TIMER: usize = 0xC051;
 pub const WM_UI_NAV: UINT = 0x8000 + 0x5A3;
@@ -1326,6 +1329,12 @@ struct Ui {
     sounded: std::cell::Cell<bool>,
     /// Last mouse position in layout coordinates, for sliders.
     mouse_x: f32,
+    /// Settings list scrolling: offset, its limit, the page it belongs to,
+    /// and whether the focused row should be brought into view.
+    scroll: std::cell::Cell<f32>,
+    max_scroll: std::cell::Cell<f32>,
+    scroll_page: std::cell::Cell<Option<(Screen, usize)>>,
+    reveal: std::cell::Cell<bool>,
 }
 
 thread_local! {
@@ -1455,6 +1464,14 @@ impl Ui {
         }
     }
 
+    /// Mouse wheel over a settings list: scrolls without moving the focus.
+    fn wheel(&mut self, notches: f32) {
+        if matches!(self.screen, Screen::Controller | Screen::Settings) {
+            let s = (self.scroll.get() - notches * 76.).clamp(0., self.max_scroll.get());
+            self.scroll.set(s);
+        }
+    }
+
     fn back(&mut self) {
         match self.screen {
             Screen::Home => return,
@@ -1473,6 +1490,7 @@ impl Ui {
 
     fn nav(&mut self, event: Event, out: &mut Vec<Command>) {
         self.sounded.set(false);
+        self.reveal.set(true);
         let before = (
             self.screen,
             self.home,
@@ -2375,23 +2393,56 @@ impl Ui {
             y += 54.;
         }
         let rows = self.rows();
-        let mut y = 176.;
         let (height, step) = if rows.len() > 5 {
             (66., 76.)
         } else {
             (78., 88.)
         };
-        for (i, row) in rows.iter().enumerate() {
-            let r = rect(440., y, 1184., y + height);
-            self.row(g, r, row, i, self.in_rows && self.row == i, hits);
-            y += step;
-        }
         let note = match (self.screen, self.section) {
             (Screen::Controller, _) => "Changes here apply the next time the bridge starts. Port, buffers and device hiding lists are under Advanced.",
             (Screen::Settings, 2) => "Custom sounds can be WAV, MP3 or most other audio files; keep them short.",
             (Screen::Settings, 3) => "The language list and language packs are in Advanced › General settings.",
             _ => "",
         };
+        // Rows scroll inside this band, between the title and the hints.
+        let (top, bottom) = (LIST_TOP, LIST_BOTTOM);
+        let content = rows.len() as f32 * step - (step - height)
+            + if note.is_empty() { 0. } else { 66. };
+        let max = (content - (bottom - top)).max(0.);
+        let page = Some((self.screen, self.section));
+        if self.scroll_page.get() != page {
+            self.scroll_page.set(page);
+            self.scroll.set(0.);
+        }
+        let mut scroll = self.scroll.get();
+        if self.reveal.take() && self.in_rows && self.row < rows.len() {
+            // Keep the focused row (and a hint of the next) fully in view.
+            let row_top = self.row as f32 * step;
+            let mut row_bottom = row_top + height;
+            if self.row + 1 == rows.len() {
+                row_bottom = content;
+            }
+            if row_top - scroll < 0. {
+                scroll = row_top - if self.row == 0 { 0. } else { 24. };
+            } else if row_bottom - scroll > bottom - top {
+                scroll = row_bottom - (bottom - top) + 24.;
+            }
+        }
+        let scroll = scroll.clamp(0., max);
+        self.scroll.set(scroll);
+        self.max_scroll.set(max);
+        // Room for the focus glow, which reaches 18 px past a row.
+        let clip = rect(400., top - 20., 1240., bottom + 4.);
+        g.t().PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
+        let first_hit = hits.len();
+        let mut y = top - scroll;
+        for (i, row) in rows.iter().enumerate() {
+            if y + height > top - 20. && y < bottom + 4. {
+                let r = rect(440., y, 1184., y + height);
+                self.row(g, r, row, i, self.in_rows && self.row == i, hits);
+            }
+            y += step;
+        }
         if !note.is_empty() {
             g.paragraph(
                 note,
@@ -2399,6 +2450,21 @@ impl Ui {
                 14.,
                 hex(FAINT, 1.),
             );
+        }
+        g.t().PopAxisAlignedClip();
+        // Only the visible part of a row can be clicked.
+        for (r, _) in &mut hits[first_hit..] {
+            r.top = r.top.max(top);
+            r.bottom = r.bottom.min(bottom);
+        }
+        hits.retain(|(r, _)| r.bottom > r.top);
+        if max > 0. {
+            // A thin scroll indicator beside the rows.
+            let track = bottom - top;
+            let thumb = (track * track / content).max(40.);
+            let pos = top + (track - thumb) * scroll / max;
+            g.fill(rect(1204., top, 1208., bottom), 2., rgba(1., 1., 1., 0.06));
+            g.fill(rect(1204., pos, 1208., pos + thumb), 2., rgba(1., 1., 1., 0.30));
         }
         let mut hints: Vec<(Icon, &str)> = Vec::new();
         if self.in_rows {
@@ -2851,6 +2917,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LP
             });
             Some(0)
         }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) & 0xFFFF) as u16 as i16 as f32 / 120.;
+            with_ui(|u| u.wheel(delta));
+            Some(0)
+        }
         WM_XBUTTONUP => {
             with_ui(|u| u.nav(Event::Back, &mut commands));
             Some(1)
@@ -2976,6 +3047,10 @@ pub fn create(host: Box<dyn Host>) -> Result<(), String> {
             placement: None,
             sounded: std::cell::Cell::new(false),
             mouse_x: 0.,
+            scroll: std::cell::Cell::new(0.),
+            max_scroll: std::cell::Cell::new(0.),
+            scroll_page: std::cell::Cell::new(None),
+            reveal: std::cell::Cell::new(false),
         };
         UI.with(|u| *u.borrow_mut() = Some(ui));
         if fullscreen {
