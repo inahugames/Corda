@@ -302,6 +302,14 @@ pub fn nal_units(data: &[u8]) -> Vec<&[u8]> {
     units
 }
 
+/// True when an access unit starts a new decodable picture (IDR slice), for
+/// encoders that do not mark keyframes on their output samples.
+pub fn is_keyframe(access_unit: &[u8]) -> bool {
+    nal_units(access_unit)
+        .iter()
+        .any(|unit| unit[0] & 0x1F == 5)
+}
+
 /// SPS and PPS of a keyframe as Annex B bytes, which is what the MP4 writer
 /// expects in `MF_MT_MPEG_SEQUENCE_HEADER`.
 pub fn sequence_header(keyframe: &[u8]) -> Option<Vec<u8>> {
@@ -567,6 +575,8 @@ mod tests {
             vec![0, 0, 0, 1, 0x67, 1, 2, 3, 0, 0, 0, 1, 0x68, 4, 5]
         );
         assert!(sequence_header(&[0, 0, 1, 0x41, 1]).is_none());
+        assert!(is_keyframe(&frame));
+        assert!(!is_keyframe(&[0, 0, 0, 1, 0x41, 1, 2]));
     }
 
     #[test]

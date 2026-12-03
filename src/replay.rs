@@ -13,7 +13,7 @@ use std::{
     mem::ManuallyDrop,
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex, Once,
     },
     time::{Duration, Instant},
@@ -123,6 +123,34 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 static RECORDING: AtomicBool = AtomicBool::new(false);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 static START: Once = Once::new();
+
+/// Counters written to the log once a minute while recording.
+struct Stats {
+    requests: AtomicU64,
+    captured: AtomicU64,
+    submitted: AtomicU64,
+    encoded: AtomicU64,
+    keyframes: AtomicU64,
+}
+static STATS: Stats = Stats {
+    requests: AtomicU64::new(0),
+    captured: AtomicU64::new(0),
+    submitted: AtomicU64::new(0),
+    encoded: AtomicU64::new(0),
+    keyframes: AtomicU64::new(0),
+};
+impl Stats {
+    fn summary(&self) -> String {
+        format!(
+            "encoder requests={} frames captured={} sent={} encoded={} keyframes={}",
+            self.requests.load(Ordering::Relaxed),
+            self.captured.load(Ordering::Relaxed),
+            self.submitted.load(Ordering::Relaxed),
+            self.encoded.load(Ordering::Relaxed),
+            self.keyframes.load(Ordering::Relaxed),
+        )
+    }
+}
 static MF: Once = Once::new();
 
 fn fail(message: String) {
@@ -656,7 +684,7 @@ impl Encoder {
         let duration = sample
             .GetSampleDuration()
             .unwrap_or(store::TICKS_PER_SECOND / self.fps as i64);
-        let key = sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0;
+        let marked = sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0;
         let buffer = sample
             .ConvertToContiguousBuffer()
             .map_err(context_err("ConvertToContiguousBuffer"))?;
@@ -667,6 +695,12 @@ impl Encoder {
             .map_err(context_err("Lock"))?;
         let bytes = std::slice::from_raw_parts(data, length as usize).to_vec();
         let _ = buffer.Unlock();
+        // Some encoders leave keyframes unmarked; the bitstream says for sure.
+        let key = marked || store::is_keyframe(&bytes);
+        STATS.encoded.fetch_add(1, Ordering::Relaxed);
+        if key {
+            STATS.keyframes.fetch_add(1, Ordering::Relaxed);
+        }
         Ok(Some(Record {
             kind: Kind::Video,
             time,
@@ -732,6 +766,11 @@ unsafe fn record_video() -> Result<(), String> {
         *e = None;
     }
     RECORDING.store(true, Ordering::Release);
+    crate::logging::record(&format!(
+        "Recent gameplay: recording {iw}x{ih} as {ow}x{oh} at {} kbit/s",
+        params.bitrate / 1000
+    ));
+    let mut reported = Instant::now();
 
     let interval = store::TICKS_PER_SECOND / FPS as i64;
     let mut wants_input = 0u32;
@@ -742,6 +781,10 @@ unsafe fn record_video() -> Result<(), String> {
         if !wanted() {
             break Ok(());
         }
+        if reported.elapsed() >= Duration::from_secs(60) {
+            reported = Instant::now();
+            crate::logging::record(&format!("Recent gameplay: {}", STATS.summary()));
+        }
         if checked.elapsed() >= Duration::from_secs(2) {
             checked = Instant::now();
             if capture::monitor_of(capture::foreground()) != monitor {
@@ -751,6 +794,7 @@ unsafe fn record_video() -> Result<(), String> {
         let mut busy = false;
         match encoder.poll() {
             Ok(Some(true)) => {
+                STATS.requests.fetch_add(1, Ordering::Relaxed);
                 wants_input += 1;
                 busy = true;
             }
@@ -772,6 +816,7 @@ unsafe fn record_video() -> Result<(), String> {
                 newest = Some(frame);
             }
             if let Some(frame) = newest {
+                STATS.captured.fetch_add(1, Ordering::Relaxed);
                 busy = true;
                 if frame.ContentSize().map(|s| (s.Width, s.Height)).ok()
                     != Some((size.Width, size.Height))
@@ -797,6 +842,7 @@ unsafe fn record_video() -> Result<(), String> {
                                 break Err(e);
                             }
                             wants_input -= 1;
+                            STATS.submitted.fetch_add(1, Ordering::Relaxed);
                             last_time = time;
                             last_frame = Some(nv12);
                         }
@@ -816,6 +862,7 @@ unsafe fn record_video() -> Result<(), String> {
                         break Err(e);
                     }
                     wants_input -= 1;
+                    STATS.submitted.fetch_add(1, Ordering::Relaxed);
                     last_time = t;
                     busy = true;
                 }
@@ -1161,16 +1208,27 @@ pub fn save(seconds: u32, window: isize, folder: &str) -> Result<PathBuf, String
     let params = selected[0].params;
     // Pass 1: keyframe times, and the stream header from the first usable one.
     let mut keys = Vec::new();
+    let (mut video, mut audio) = (0u64, 0u64);
     for chunk in &selected {
         let mut reader = store::ChunkReader::open(&chunk.storage).map_err(|e| e.to_string())?;
         while let Some(r) = reader.next(false) {
+            match r.kind {
+                Kind::Video => video += 1,
+                Kind::Audio => audio += 1,
+            }
             if r.kind == Kind::Video && r.key && r.time <= end {
                 keys.push(r.time);
             }
         }
     }
-    let first =
-        store::clip_start(&keys, start).ok_or("No complete video frame is buffered yet.")?;
+    let first = store::clip_start(&keys, start).ok_or_else(|| {
+        let detail = format!(
+            "No complete video frame is buffered yet ({video} video frames, {audio} sound packets buffered; {})",
+            STATS.summary()
+        );
+        crate::logging::record(&format!("Recent gameplay: {detail}"));
+        detail
+    })?;
     let mut header = None;
     'find: for chunk in &selected {
         let mut reader = store::ChunkReader::open(&chunk.storage).map_err(|e| e.to_string())?;

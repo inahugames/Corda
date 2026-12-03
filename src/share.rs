@@ -215,6 +215,10 @@ pub struct ShareFilter {
     touchpad_held: bool,
     touchpad_create: bool,
     bar_was_open: bool,
+    /// Buttons that were held when the bar closed (buttons0 without the D-pad,
+    /// buttons1, buttons2). They stay hidden from the game until released.
+    held_after_close: [u8; 3],
+    dpad_held_after_close: bool,
     navigation: Navigation,
     pending: Vec<Event>,
 }
@@ -284,6 +288,24 @@ impl ShareFilter {
                 self.pending.extend(events);
             }
             neutralize(usb);
+        } else {
+            if self.bar_was_open {
+                // The press that closed the bar (Circle, Cross, PS…) must not
+                // reach the game as a new press.
+                self.held_after_close = [usb[8] & !buttons::DPAD_MASK, usb[9], usb[10] & 0x07];
+                self.dpad_held_after_close = usb[8] & buttons::DPAD_MASK != buttons::DPAD_NEUTRAL;
+            }
+            for (held, byte) in self.held_after_close.iter_mut().zip([8, 9, 10]) {
+                *held &= usb[byte];
+                usb[byte] &= !*held;
+            }
+            if self.dpad_held_after_close {
+                if usb[8] & buttons::DPAD_MASK == buttons::DPAD_NEUTRAL {
+                    self.dpad_held_after_close = false;
+                } else {
+                    usb[8] = (usb[8] & !buttons::DPAD_MASK) | buttons::DPAD_NEUTRAL;
+                }
+            }
         }
         self.bar_was_open = bar_open;
         &self.pending
@@ -388,6 +410,30 @@ mod tests {
         let mut usb = neutral_usb_report();
         usb[1] = 200; // still past the release threshold
         assert!(run(&mut f, &mut usb, 60, true).is_empty());
+    }
+
+    #[test]
+    fn button_that_closed_the_bar_stays_hidden_until_released() {
+        let mut f = ShareFilter::default();
+        let circle = || {
+            let mut u = neutral_usb_report();
+            u[8] |= buttons::CIRCLE;
+            u
+        };
+        run(&mut f, &mut neutral_usb_report(), 0, true);
+        assert_eq!(run(&mut f, &mut circle(), 10, true), vec![Event::Back]);
+        // The overlay has closed the bar; Circle is still held.
+        let mut usb = circle();
+        run(&mut f, &mut usb, 20, false);
+        assert_eq!(usb[8] & buttons::CIRCLE, 0);
+        let mut usb = circle();
+        run(&mut f, &mut usb, 30, false);
+        assert_eq!(usb[8] & buttons::CIRCLE, 0);
+        // Released, then pressed again: now the game sees it.
+        run(&mut f, &mut neutral_usb_report(), 40, false);
+        let mut usb = circle();
+        run(&mut f, &mut usb, 50, false);
+        assert_eq!(usb[8] & buttons::CIRCLE, buttons::CIRCLE);
     }
 
     #[test]
