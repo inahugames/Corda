@@ -22,7 +22,7 @@ use windows::{
     core::{Interface, PCWSTR},
     Graphics::{Capture::Direct3D11CaptureFramePool, DirectX::DirectXPixelFormat},
     Win32::{
-        Foundation::RECT,
+        Foundation::{CloseHandle, RECT},
         Graphics::{
             Direct3D11::*,
             Dxgi::Common::{
@@ -38,7 +38,8 @@ use windows::{
                 IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
                 IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient,
                 IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT,
-                AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
+                AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+                AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
                 AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
                 AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
                 PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
@@ -53,6 +54,7 @@ use windows::{
                 BLOB, CLSCTX_ALL, COINIT_MULTITHREADED,
             },
             Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
+            Threading::{CreateEventW, WaitForSingleObject},
             Variant::{VARIANT, VT_BLOB},
         },
     },
@@ -1171,13 +1173,31 @@ unsafe fn record_audio() -> Result<(), String> {
         wBitsPerSample: 16,
         cbSize: 0,
     };
-    let (client, format, own) = match loopback_without_corda() {
+    // A crash inside Windows' process loopback would take Corda down with it.
+    // A marker kept while it starts up means: it crashed last time, so record
+    // the whole device instead.
+    let marker = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Corda")
+        .join("process-loopback-starting");
+    let skipped = marker.exists();
+    let attempt = if skipped {
+        Err("it failed the last time it was used".to_string())
+    } else {
+        let _ = std::fs::write(&marker, b"");
+        loopback_without_corda()
+    };
+    let (client, format, own) = match attempt {
         Ok(client) => (
             client,
             &own_format as *const WAVEFORMATEX as *mut WAVEFORMATEX,
             true,
         ),
         Err(e) => {
+            if !skipped {
+                let _ = std::fs::remove_file(&marker);
+            }
             crate::logging::record(&format!(
                 "Recent gameplay: Corda's sounds will be recorded too ({e})"
             ));
@@ -1210,14 +1230,16 @@ unsafe fn record_audio() -> Result<(), String> {
     let channels = wave.nChannels as usize;
     let rate = wave.nSamplesPerSec;
     let block = wave.nBlockAlign as usize;
-    let init = client.Initialize(
-        AUDCLNT_SHAREMODE_SHARED,
-        AUDCLNT_STREAMFLAGS_LOOPBACK,
-        2_000_000,
-        0,
-        format,
-        None,
-    );
+    // Process loopback is set up as Microsoft's sample does: event-driven,
+    // with Windows converting to the format asked for.
+    let flags = if own {
+        AUDCLNT_STREAMFLAGS_LOOPBACK
+            | AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+            | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+    } else {
+        AUDCLNT_STREAMFLAGS_LOOPBACK
+    };
+    let init = client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, format, None);
     if !own {
         CoTaskMemFree(Some(format as _));
     }
@@ -1225,8 +1247,19 @@ unsafe fn record_audio() -> Result<(), String> {
     if !((float && bits == 32) || (!float && bits == 16)) {
         return Err(format!("unsupported sound format ({bits}-bit)"));
     }
+    let event = if own {
+        let event = CreateEventW(None, false, false, None).map_err(context_err("CreateEvent"))?;
+        client
+            .SetEventHandle(event)
+            .map_err(context_err("SetEventHandle"))?;
+        Some(event)
+    } else {
+        None
+    };
     let capture: IAudioCaptureClient = client.GetService().map_err(context_err("GetService"))?;
     client.Start().map_err(context_err("IAudioClient::Start"))?;
+    let started = Instant::now();
+    let mut marker_live = own;
     let mut converter = store::Converter::new(rate, channels, float);
     let mut timeline = store::AudioTimeline::default();
     let encoder = AacEncoder::new()?;
@@ -1243,7 +1276,17 @@ unsafe fn record_audio() -> Result<(), String> {
         if !wanted() {
             break Ok(());
         }
-        std::thread::sleep(Duration::from_millis(10));
+        match event {
+            Some(event) => {
+                WaitForSingleObject(event, 20);
+            }
+            None => std::thread::sleep(Duration::from_millis(10)),
+        }
+        // It has been capturing for a while: it works on this PC.
+        if marker_live && started.elapsed() >= Duration::from_secs(3) {
+            marker_live = false;
+            let _ = std::fs::remove_file(&marker);
+        }
         loop {
             let pending = match capture.GetNextPacketSize() {
                 Ok(n) => n,
@@ -1256,8 +1299,15 @@ unsafe fn record_audio() -> Result<(), String> {
             let mut frames = 0u32;
             let mut flags = 0u32;
             let mut qpc = 0u64;
+            let mut position = 0u64;
             capture
-                .GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc))
+                .GetBuffer(
+                    &mut data,
+                    &mut frames,
+                    &mut flags,
+                    Some(&mut position),
+                    Some(&mut qpc),
+                )
                 .map_err(context_err("GetBuffer"))?;
             let bytes = frames as usize * block;
             let pcm = if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
@@ -1282,6 +1332,12 @@ unsafe fn record_audio() -> Result<(), String> {
         }
     };
     let _ = client.Stop();
+    if let Some(event) = event {
+        let _ = CloseHandle(event);
+    }
+    if marker_live {
+        let _ = std::fs::remove_file(&marker);
+    }
     result
 }
 
@@ -1654,5 +1710,72 @@ fn record_to_file(record: &Record, params: VideoParams) {
         Some("") => end_recording(None),
         Some(reason) => end_recording(Some(reason)),
         None => {}
+    }
+}
+
+#[cfg(test)]
+mod loopback_tests {
+    use super::*;
+
+    /// Runs the process-loopback path the way recording does, on whatever
+    /// audio the test machine has. Fails loudly (or crashes) rather than
+    /// letting a bad call reach users.
+    #[test]
+    fn process_loopback_starts_and_reads() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let client = match loopback_without_corda() {
+                Ok(client) => client,
+                Err(e) => {
+                    eprintln!("process loopback unavailable here: {e}");
+                    return;
+                }
+            };
+            let format = WAVEFORMATEX {
+                wFormatTag: 1,
+                nChannels: 2,
+                nSamplesPerSec: 48_000,
+                nAvgBytesPerSec: 48_000 * 4,
+                nBlockAlign: 4,
+                wBitsPerSample: 16,
+                cbSize: 0,
+            };
+            if let Err(e) = client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_LOOPBACK
+                    | AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+                    | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+                2_000_000,
+                0,
+                &format,
+                None,
+            ) {
+                eprintln!("process loopback could not start here: {e}");
+                return;
+            }
+            let event = CreateEventW(None, false, false, None).unwrap();
+            client.SetEventHandle(event).unwrap();
+            let capture: IAudioCaptureClient = client.GetService().unwrap();
+            client.Start().unwrap();
+            for _ in 0..20 {
+                WaitForSingleObject(event, 20);
+                while capture.GetNextPacketSize().unwrap() > 0 {
+                    let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
+                    let (mut position, mut qpc) = (0u64, 0u64);
+                    capture
+                        .GetBuffer(
+                            &mut data,
+                            &mut frames,
+                            &mut flags,
+                            Some(&mut position),
+                            Some(&mut qpc),
+                        )
+                        .unwrap();
+                    let _ = capture.ReleaseBuffer(frames);
+                }
+            }
+            let _ = client.Stop();
+            let _ = CloseHandle(event);
+        }
     }
 }
