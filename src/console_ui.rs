@@ -586,6 +586,7 @@ enum Id {
     MicGain,
     ShareEnabled,
     Touchpad,
+    PauseGame,
     Replay,
     Resolution,
     Folder,
@@ -965,6 +966,12 @@ fn capture_rows(c: &Config) -> Vec<Row> {
             "For games that use it as the map button",
             c.share_touchpad_create,
         ),
+        toggle(
+            Id::PauseGame,
+            "Pause the game when the bar opens",
+            "Presses Options for you; unpause yourself afterwards",
+            c.share_pause_game,
+        ),
         choice(
             Id::Replay,
             "Recent gameplay",
@@ -1087,6 +1094,7 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
         }
         Id::ShareEnabled => n.share_enabled = !n.share_enabled,
         Id::Touchpad => n.share_touchpad_create = !n.share_touchpad_create,
+        Id::PauseGame => n.share_pause_game = !n.share_pause_game,
         Id::Replay => {
             let current = if n.share_replay {
                 n.share_replay_minutes

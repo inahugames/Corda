@@ -129,6 +129,7 @@ pub struct Config {
     pub share_enabled: bool,
     /// Clicking the left half of the touchpad sends Create to the game instead.
     pub share_touchpad_create: bool,
+    pub share_pause_game: bool,
     /// Capture folder; empty uses Pictures\Corda and Videos\Corda.
     pub share_folder: String,
     /// Keep the last minutes of gameplay for "Recent gameplay".
@@ -203,6 +204,7 @@ impl Default for Config {
             monitor_seconds: 60,
             share_enabled: true,
             share_touchpad_create: false,
+            share_pause_game: true,
             share_folder: String::new(),
             share_replay: true,
             share_replay_minutes: 5,
@@ -279,6 +281,7 @@ impl Config {
             enabled: self.share_enabled,
             touchpad_create: self.share_touchpad_create,
             folder: self.share_folder.clone(),
+            pause_game: self.share_pause_game,
         }
     }
 
@@ -504,6 +507,7 @@ impl Config {
                 "monitor_seconds" => number!(monitor_seconds),
                 "share_enabled" => boolean!(share_enabled),
                 "share_touchpad_create" => boolean!(share_touchpad_create),
+                "share_pause_game" => boolean!(share_pause_game),
                 "share_folder" => cfg.share_folder = value.to_owned(),
                 "share_replay" => boolean!(share_replay),
                 "share_replay_minutes" => number!(share_replay_minutes),
@@ -598,6 +602,7 @@ impl Config {
             monitor_seconds,
             share_enabled,
             share_touchpad_create,
+            share_pause_game,
             share_folder,
             share_replay,
             share_replay_minutes,

@@ -59,6 +59,8 @@ pub struct Settings {
     pub touchpad_create: bool,
     /// Empty means the default folders (Pictures / Videos).
     pub folder: String,
+    /// Press Options (pause) in the game when the capture bar opens.
+    pub pause_game: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -66,6 +68,7 @@ impl Default for Settings {
             enabled: true,
             touchpad_create: false,
             folder: String::new(),
+            pause_game: true,
         }
     }
 }
@@ -88,6 +91,7 @@ pub static HUB: Hub = Hub {
         enabled: true,
         touchpad_create: false,
         folder: String::new(),
+        pause_game: true,
     }),
 };
 /// Registered window message carrying [`Event`] in `WPARAM`.
@@ -228,7 +232,12 @@ pub struct ShareFilter {
     pending: Vec<Event>,
     ui_navigation: Navigation,
     ui_active: bool,
+    /// Options is held for the game until then, to pause it.
+    pause_until: Option<Duration>,
 }
+
+/// How long the pause press lasts: long enough for any game's frame to see it.
+const PAUSE_PRESS: Duration = Duration::from_millis(120);
 
 impl ShareFilter {
     /// Rewrites `usb` before it reaches the game and returns the overlay events
@@ -361,8 +370,22 @@ pub fn filter(state: &mut ShareFilter, usb: &mut [u8; 64], now: Duration) {
                 continue;
             }
             HUB.bar_open.store(true, Ordering::Release);
+            if settings.pause_game {
+                state.pause_until = Some(now + PAUSE_PRESS);
+            }
         }
         post(event);
+    }
+    press_pause(state, usb, now);
+}
+
+/// Adds the pause press to the report while it is due (over the neutral
+/// report the open bar sends).
+fn press_pause(state: &mut ShareFilter, usb: &mut [u8; 64], now: Duration) {
+    match state.pause_until {
+        Some(until) if now < until => usb[9] |= buttons::OPTIONS,
+        Some(_) => state.pause_until = None,
+        None => {}
     }
 }
 
@@ -387,6 +410,21 @@ mod tests {
         assert_eq!(usb[9] & buttons::CREATE, 0);
         let mut usb = neutral_usb_report();
         assert_eq!(run(&mut f, &mut usb, 200, false), vec![Event::OpenBar]);
+    }
+
+    #[test]
+    fn pause_press_is_held_briefly() {
+        let mut f = ShareFilter {
+            pause_until: Some(ms(220)),
+            ..Default::default()
+        };
+        let mut usb = neutral_usb_report();
+        press_pause(&mut f, &mut usb, ms(100));
+        assert_ne!(usb[9] & buttons::OPTIONS, 0);
+        let mut usb = neutral_usb_report();
+        press_pause(&mut f, &mut usb, ms(220));
+        assert_eq!(usb[9] & buttons::OPTIONS, 0);
+        assert!(f.pause_until.is_none());
     }
 
     #[test]

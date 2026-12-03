@@ -297,6 +297,7 @@ dependencies = [
  "unic-langid",
  "winapi",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

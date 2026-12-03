@@ -60,10 +60,10 @@ Coming from OpenDS? On first start Corda copies your settings, your HidHide reco
 | Hold **Create** | Takes a screenshot |
 | ✕ / ○ in the bar | Choose / close |
 
-The bar offers your latest capture (opens it), **Recent gameplay**, **Screenshot** and **Start/stop recording**. Create is hidden from games while capture is on; the left half of the touchpad can stand in for it if a game uses it as its map button (Captures page).
+Opening the bar also presses Options so the game pauses; unpause it yourself when you're done (this can be turned off on the Captures page). The bar offers your latest capture (opens it), **Recent gameplay**, **Screenshot** and **Start/stop recording**. Create is hidden from games while capture is on; the left half of the touchpad can stand in for it if a game uses it as its map button (Captures page).
 
 - **Screenshots** are saved as PNG in `Pictures\Corda`.
-- **Clips and recordings** are saved as MP4 (H.264 video, AAC audio with the game's sound) in `Videos\Corda`. Both folders can be changed.
+- **Clips and recordings** are saved as MP4 (H.264 video, AAC audio with the PC's sound; Corda's own menu and notification sounds are left out where Windows supports it) in `Videos\Corda`. Both folders can be changed.
 - **Recent gameplay** keeps 1, 5 (default), 15, 30 or 60 minutes. Up to 15 minutes stays in memory; 30 and 60 minutes are kept in a temporary file on disk.
 - **Resolution** ranges from 480p to 4K (1080p by default) and never goes above your screen.
 - Video is encoded on your graphics card's hardware encoder through Windows Media Foundation, so it costs very little performance. A GPU with a hardware H.264 encoder is required.

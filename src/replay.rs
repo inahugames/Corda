@@ -4,8 +4,8 @@
 //!
 //! Video: Windows.Graphics.Capture → D3D11 video processor (BGRA → NV12, scaled to
 //! at most 1080 lines) → the GPU's H.264 encoder via Media Foundation.
-//! Audio: WASAPI loopback of the default output → 48 kHz stereo PCM → Windows'
-//! AAC encoder. Everything ships with Windows 10.
+//! Audio: WASAPI loopback of the PC's sound, leaving out Corda's own sounds
+//! where Windows supports it → 48 kHz stereo PCM → Windows' AAC encoder. Everything ships with Windows 10.
 use crate::capture;
 use crate::replay_store::{self as store, ChunkWriter, Kind, Record, VideoParams};
 use std::{
@@ -34,19 +34,26 @@ use windows::{
         },
         Media::{
             Audio::{
-                eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator,
-                MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
-                AUDCLNT_STREAMFLAGS_LOOPBACK, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+                eConsole, eRender, ActivateAudioInterfaceAsync,
+                IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
+                IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient,
+                IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT,
+                AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
+                AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
+                AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
+                PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+                VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
             },
             MediaFoundation::*,
             Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT,
         },
         System::{
             Com::{
-                CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
+                CoCreateInstance, CoInitializeEx, CoTaskMemFree, StructuredStorage::PROPVARIANT,
+                BLOB, CLSCTX_ALL, COINIT_MULTITHREADED,
             },
             Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
-            Variant::VARIANT,
+            Variant::{VARIANT, VT_BLOB},
         },
     },
 };
@@ -1093,18 +1100,100 @@ impl AacEncoder {
     }
 }
 
-/// Records the default playback device ("what you hear").
+#[windows::core::implement(IActivateAudioInterfaceCompletionHandler)]
+struct Activated(std::sync::mpsc::Sender<()>);
+
+impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
+    fn ActivateCompleted(
+        &self,
+        _operation: windows::core::Ref<IActivateAudioInterfaceAsyncOperation>,
+    ) -> windows::core::Result<()> {
+        let _ = self.0.send(());
+        Ok(())
+    }
+}
+
+/// A loopback client for everything the PC plays except Corda itself, so its
+/// menu and notification sounds stay out of clips (Windows 10 2004 or later).
+unsafe fn loopback_without_corda() -> Result<IAudioClient, String> {
+    let params = AUDIOCLIENT_ACTIVATION_PARAMS {
+        ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+        Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+            ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                TargetProcessId: std::process::id(),
+                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+            },
+        },
+    };
+    let mut prop = PROPVARIANT::default();
+    {
+        let inner = &mut *prop.Anonymous.Anonymous;
+        inner.vt = VT_BLOB;
+        inner.Anonymous.blob = BLOB {
+            cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+            pBlobData: &params as *const _ as *mut u8,
+        };
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handler: IActivateAudioInterfaceCompletionHandler = Activated(tx).into();
+    let operation = ActivateAudioInterfaceAsync(
+        VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+        &IAudioClient::IID,
+        Some(&prop as *const PROPVARIANT),
+        &handler,
+    )
+    .map_err(context_err("ActivateAudioInterfaceAsync"))?;
+    rx.recv_timeout(Duration::from_secs(5))
+        .map_err(|_| "process loopback did not answer".to_string())?;
+    let mut result = windows::core::HRESULT(0);
+    let mut activated: Option<windows::core::IUnknown> = None;
+    operation
+        .GetActivateResult(&mut result, &mut activated)
+        .map_err(context_err("GetActivateResult"))?;
+    result.ok().map_err(context_err("process loopback"))?;
+    activated
+        .ok_or_else(|| "process loopback returned nothing".to_string())?
+        .cast::<IAudioClient>()
+        .map_err(context_err("IAudioClient"))
+}
+
+/// The PC's sound without Corda's own, or the whole default playback device
+/// ("what you hear") where Windows can't leave a process out.
 unsafe fn record_audio() -> Result<(), String> {
     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-        .map_err(context_err("MMDeviceEnumerator"))?;
-    let device = enumerator
-        .GetDefaultAudioEndpoint(eRender, eConsole)
-        .map_err(context_err("GetDefaultAudioEndpoint"))?;
-    let client: IAudioClient = device
-        .Activate(CLSCTX_ALL, None)
-        .map_err(context_err("Activate IAudioClient"))?;
-    let format = client.GetMixFormat().map_err(context_err("GetMixFormat"))?;
+    // Process loopback has no mix format of its own: ask for 48 kHz stereo.
+    let own_format = WAVEFORMATEX {
+        wFormatTag: 1,
+        nChannels: 2,
+        nSamplesPerSec: 48_000,
+        nAvgBytesPerSec: 48_000 * 4,
+        nBlockAlign: 4,
+        wBitsPerSample: 16,
+        cbSize: 0,
+    };
+    let (client, format, own) = match loopback_without_corda() {
+        Ok(client) => (
+            client,
+            &own_format as *const WAVEFORMATEX as *mut WAVEFORMATEX,
+            true,
+        ),
+        Err(e) => {
+            crate::logging::record(&format!(
+                "Recent gameplay: Corda's sounds will be recorded too ({e})"
+            ));
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .map_err(context_err("MMDeviceEnumerator"))?;
+            let device = enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .map_err(context_err("GetDefaultAudioEndpoint"))?;
+            let client: IAudioClient = device
+                .Activate(CLSCTX_ALL, None)
+                .map_err(context_err("Activate IAudioClient"))?;
+            let format = client.GetMixFormat().map_err(context_err("GetMixFormat"))?;
+            (client, format, false)
+        }
+    };
     let wave: WAVEFORMATEX = std::ptr::read_unaligned(format);
     let tag = wave.wFormatTag as u32;
     let float = if tag == 3 {
@@ -1129,7 +1218,9 @@ unsafe fn record_audio() -> Result<(), String> {
         format,
         None,
     );
-    CoTaskMemFree(Some(format as _));
+    if !own {
+        CoTaskMemFree(Some(format as _));
+    }
     init.map_err(context_err("IAudioClient::Initialize"))?;
     if !((float && bits == 32) || (!float && bits == 16)) {
         return Err(format!("unsupported sound format ({bits}-bit)"));
@@ -1175,7 +1266,13 @@ unsafe fn record_audio() -> Result<(), String> {
                 converter.convert(std::slice::from_raw_parts(data, bytes))
             };
             let _ = capture.ReleaseBuffer(frames);
-            for (time, piece) in timeline.place(qpc as i64, &pcm) {
+            // Process loopback may not stamp packets; then they end about now.
+            let time = if qpc == 0 {
+                now() - frames as i64 * store::TICKS_PER_SECOND / rate.max(1) as i64
+            } else {
+                qpc as i64
+            };
+            for (time, piece) in timeline.place(time, &pcm) {
                 store_pcm(time, piece)?;
             }
         }
