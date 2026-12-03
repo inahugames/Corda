@@ -1,0 +1,24 @@
+name: Loopback probe
+on:
+  push:
+    branches: [loopback-probe]
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: crates.io
+        shell: pwsh
+        run: Set-Content -Encoding utf8 .cargo/config.toml "[target.x86_64-pc-windows-msvc]`nrustflags = [`"-C`", `"target-feature=+crt-static`"]`n"
+      - name: build tests
+        shell: pwsh
+        run: cargo test --locked --no-run --message-format short
+      - name: probes
+        shell: pwsh
+        run: |
+          foreach ($t in 'a_activate','b_init_plain','c_init_event','d_service') {
+            Write-Host "===== $t"
+            cargo test --locked --bin corda -- --ignored --exact --nocapture "replay::loopback_probe::$t" 2>&1 | Select-String -Pattern 'activate|initialize|dropped|event|service|start|packet|stop|done|exit code|test result' | ForEach-Object { Write-Host $_ }
+          }

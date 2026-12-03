@@ -1779,3 +1779,36 @@ mod loopback_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod loopback_probe {
+    use super::*;
+    fn format() -> WAVEFORMATEX {
+        WAVEFORMATEX { wFormatTag: 1, nChannels: 2, nSamplesPerSec: 48_000, nAvgBytesPerSec: 192_000, nBlockAlign: 4, wBitsPerSample: 16, cbSize: 0 }
+    }
+    unsafe fn init(flags: u32) -> Option<IAudioClient> {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let c = loopback_without_corda().map_err(|e| eprintln!("activate: {e}")).ok()?;
+        eprintln!("activated");
+        let f = format();
+        let r = c.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &f, None);
+        eprintln!("initialize: {r:?}");
+        r.ok().map(|_| c)
+    }
+    #[test] #[ignore] fn a_activate() { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let r = loopback_without_corda(); eprintln!("activate: {:?}", r.is_ok()); drop(r); eprintln!("dropped"); } }
+    #[test] #[ignore] fn b_init_plain() { unsafe { let c = init(AUDCLNT_STREAMFLAGS_LOOPBACK); drop(c); eprintln!("dropped"); } }
+    #[test] #[ignore] fn c_init_event() { unsafe { let c = init(AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM); drop(c); eprintln!("dropped"); } }
+    #[test] #[ignore] fn d_service() { unsafe {
+        if let Some(c) = init(AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM) {
+            let e = CreateEventW(None, false, false, None).unwrap();
+            eprintln!("event: {:?}", c.SetEventHandle(e));
+            let cap: windows::core::Result<IAudioCaptureClient> = c.GetService();
+            eprintln!("service: {:?}", cap.is_ok());
+            eprintln!("start: {:?}", c.Start());
+            std::thread::sleep(Duration::from_millis(200));
+            if let Ok(cap) = cap { eprintln!("packet: {:?}", cap.GetNextPacketSize()); }
+            eprintln!("stop: {:?}", c.Stop());
+        }
+        eprintln!("done");
+    } }
+}
