@@ -3,7 +3,7 @@ meta-language-name = English
 meta-schema-version = 1
 shortcut-desktop = Create desktop shortcut
 battery-label = Controller battery
-battery-preview-title = OpenDS · Battery preview (simulated data)
+battery-preview-title = Corda · Battery preview (simulated data)
 battery-preview-hint = Appearance preview · simulated data
 battery-disconnected = Controller disconnected
 battery-awaiting = Waiting for battery data
@@ -26,11 +26,11 @@ bridge-connection-diagnostic = Connection diagnostic
 bridge-connection-resource-busy = Windows returned error 170 (resource in use) while reading the physical controller's feature reports, and this connection attempt then failed.
     Final error: { $error }
     Another program may already be accessing the physical controller or changing its protocol state. This does not identify the responsible process.
-    Exit the game and other controller tools, reconnect with PS, and establish a stable OpenDS bridge before restarting the game.
+    Exit the game and other controller tools, reconnect with PS, and establish a stable Corda bridge before restarting the game.
 bridge-connection-lost-immediately = The Bluetooth controller disconnected { $milliseconds } ms after the bridge connected.
     Error: { $error }
     Possible causes include another application accessing the physical controller, a Bluetooth link or power problem, or conflicting controller output. This error alone does not identify the cause.
-    Exit the game and other controller tools, reconnect the controller, and start OpenDS first. Wait for a stable connection before starting the game. Some games enable full feedback only when the controller is present at launch.
+    Exit the game and other controller tools, reconnect the controller, and start Corda first. Wait for a stable connection before starting the game. Some games enable full feedback only when the controller is present at launch.
 bridge-connection-lost = The Bluetooth connection was lost after { $seconds } seconds.
     Error: { $error }
     Check the controller battery, Bluetooth signal, and other controller tools. Press PS to reconnect. If the problem occurs when starting a game, exit it and establish the bridge before restarting the game.
@@ -57,23 +57,23 @@ language-unavailable = Unavailable; using English
 language-label = Language
 language-import = Import language file…
 language-open-folder = Open language folder
-language-pending = Language changes take effect after restarting OpenDS.
+language-pending = Language changes take effect after restarting Corda.
 language-restart-title = Apply language
-language-restart-message = Restart OpenDS to use { $language }.
+language-restart-message = Restart Corda to use { $language }.
 language-restart-bridge = Restarting will briefly disconnect the virtual controller and stop any recording.
 language-restart-later = &Later
 language-restart-now = &Restart now
-language-restart-error = Could not restart OpenDS: { $error }
+language-restart-error = Could not restart Corda: { $error }
 language-import-error = Could not import the language file: { $error }
 language-import-title = Import language file
 language-import-filter = Fluent language files (*.ftl)
 language-replace-title = Replace language file?
 language-replace-message = A translation for { $language } already exists. Replace it with this local file?
-language-import-done = Imported { $language }. Select it and restart OpenDS to apply it.
+language-import-done = Imported { $language }. Select it and restart Corda to apply it.
 language-check-result = { $language }: { $translated } / { $total } messages translated ({ $percent }%).
 language-check-missing = Missing message: { $id }
 language-check-error = Invalid language file: { $error }
-language-check-usage = Use opends language check FILE.ftl
+language-check-usage = Use corda language check FILE.ftl
 language-error-io = Could not read or write the language file: { $error }
 language-error-utf8 = The language file must use UTF-8 encoding.
 language-error-code = Use a canonical BCP 47 language code, such as de-DE: { $code }
@@ -154,7 +154,7 @@ audio-test-the-audio-driver-did-not-return-the = The audio driver did not return
 
 ## audio test view
 
-audio-test-view-opends-microphone-test = OpenDS · Microphone test
+audio-test-view-corda-microphone-test = Corda · Microphone test
 audio-test-view-could-not-create-microphone-test-window = Could not create microphone test window
 audio-test-view-record-5-seconds-after-a-3-second = Record 5 seconds after a 3-second countdown, then compare Bluetooth source and USB capture.
     Recordings stay in memory and are cleared when this window closes.
@@ -268,7 +268,7 @@ dependencies-enabled-hiding-the-physical-controller = Enabled; hiding the physic
 dependencies-accessible = Accessible
 dependencies-not-accessible-check-driver-and-permissions = Driver inaccessible. Check installation, reboot and permissions.
 dependencies-available = Available
-dependencies-matching-dll-missing-place-it-beside-opends = Matching DLL missing. Place it beside opends.exe.
+dependencies-matching-dll-missing-place-it-beside-corda = Matching DLL missing. Place it beside corda.exe.
 dependencies-libopus-0-dll-missing-audio-and-native = libopus-0.dll missing; audio and native haptics unavailable
 # Parameters: $error
 dependencies-could-not-read-installation-result = Could not read installation result: { $error }
@@ -292,8 +292,8 @@ gui-native-haptics-test = Test native haptics (1 s)
 gui-classic-rumble-test = Test classic rumble (1 s)
 gui-restore-controller-visibility = Restore controller visibility
 gui-minimize-to-tray = Minimize to tray
-gui-exit-opends = Exit OpenDS
-gui-start-bridging-when-opends-opens = Start bridging when OpenDS opens
+gui-exit-corda = Exit Corda
+gui-start-bridging-when-corda-opens = Start bridging when Corda opens
 gui-run-in-the-tray-at-windows-sign = Run in the tray at Windows sign-in
 gui-reconnect-automatically = Reconnect automatically
 gui-hide-the-physical-controller-to-avoid-duplicate = Hide the physical controller to avoid duplicate input
@@ -309,7 +309,7 @@ gui-headphones = Headphones
 gui-enable-hidhide-device-hiding = Enable HidHide device hiding
 gui-add-application = Add application
 gui-remove-selected = Remove selected
-gui-allow-opends-access = Allow OpenDS access
+gui-allow-corda-access = Allow Corda access
 gui-check-again = Check again
 gui-install-usb-ip-win2 = Install USB/IP Win2
 gui-install-hidhide = Install HidHide
@@ -354,7 +354,7 @@ gui-speaker-haptics-buffer-blocks = Speaker / haptics buffer · blocks
 gui-microphone-safety-buffer-ms = Microphone safety buffer · ms
 gui-application-whitelist = Application whitelist
 gui-listed-applications-can-still-see-the-physical = Listed applications can still see the physical controller. Games usually do not need to be added.
-gui-stopping-the-bridge-restores-the-hiding-settings = Stopping the bridge restores the hiding settings changed by OpenDS.
+gui-stopping-the-bridge-restores-the-hiding-settings = Stopping the bridge restores the hiding settings changed by Corda.
 gui-application-log = Application log
 gui-port-must-be-1-65535 = Port must be 1–65535
 gui-buffer-must-be-1-128-blocks = Buffer must be 1–128 blocks
@@ -390,7 +390,7 @@ gui-dependencies-are-ready = Dependencies are ready
 gui-settings-saved-applied-the-next-time-bridging = Settings saved; applied the next time bridging starts
 gui-select-a-whitelist-entry-first = Select a whitelist entry first
 gui-could-not-change-hidhide-state = Could not change HidHide state
-gui-opends-ui-test-simulated-signals = OpenDS · UI test (simulated signals)
+gui-corda-ui-test-simulated-signals = Corda · UI test (simulated signals)
 gui-waiting-for-controller = waiting for controller
 gui-tray-startup-did-not-display-the-waiting = Tray startup did not display the waiting state
 gui-state-unavailable = State unavailable
@@ -410,7 +410,7 @@ gui-could-not-create-the-ui-status-timer = Could not create the UI status timer
 
 ## gui close
 
-gui-close-close-the-opends-window = Close the OpenDS window?
+gui-close-close-the-corda-window = Close the Corda window?
 gui-close-minimizing-to-the-tray-keeps-bridging-and = Minimizing to the tray keeps bridging and capture running.
     Exiting stops bridging and file recording, and restores device visibility.
 gui-close-remember-my-choice = Remember my choice
@@ -477,18 +477,18 @@ main-use-startup-enable-disable-status = Use startup enable / disable / status
 main-windows-sign-in-startup = Windows sign-in startup: { $state }
 main-enabled = Enabled
 main-disabled = Disabled
-main-opends-opends-gui-settings-and-tray-default = OpenDS
-    { "  " }opends gui                 Settings and tray (default)
-    { "  " }opends bridge [seconds]    Run bridge; omit or use 0 to run continuously, Ctrl+C to stop
-    { "  " }opends restore             Recover an unfinished HidHide session
-    { "  " }opends doctor              Check dependencies (read only)
-    { "  " }opends list                List physical Bluetooth DualSense devices
-    { "  " }opends probe               Read one input report (no device writes)
-    { "  " }opends language check FILE Validate a Fluent language file
+main-corda-corda-gui-settings-and-tray-default = Corda
+    { "  " }corda gui                 Settings and tray (default)
+    { "  " }corda bridge [seconds]    Run bridge; omit or use 0 to run continuously, Ctrl+C to stop
+    { "  " }corda restore             Recover an unfinished HidHide session
+    { "  " }corda doctor              Check dependencies (read only)
+    { "  " }corda list                List physical Bluetooth DualSense devices
+    { "  " }corda probe               Read one input report (no device writes)
+    { "  " }corda language check FILE Validate a Fluent language file
 main-gui-creation-icons-event-loop-and-clean = GUI creation, icons, event loop and clean shutdown passed
 main-no-input-received-within-500-ms = No input received within 500 ms
 # Parameters: $command
-main-unknown-command-use-opends-help = Unknown command: { $command }. Use opends --help.
+main-unknown-command-use-corda-help = Unknown command: { $command }. Use corda --help.
 main-hidhide-recovery-succeeded-and-was-verified = HidHide recovery succeeded and was verified
 main-no-hidhide-session-needs-recovery = No HidHide session needs recovery
 main-seconds-must-be-a-non-negative-integer = Seconds must be a non-negative integer
@@ -545,7 +545,7 @@ monitor-view-seconds = { $seconds } seconds
 monitor-view-could-not-create-drawing-canvas = Could not create drawing canvas
 # Parameters: $error
 monitor-view-could-not-save-monitor-preferences = Could not save monitor preferences: { $error }
-monitor-view-opends-live-monitor = OpenDS · Live monitor
+monitor-view-corda-live-monitor = Corda · Live monitor
 monitor-view-could-not-create-separate-window = Could not create separate window
 monitor-view-dock-window = Dock window
 monitor-view-stop-capture = Stop capture
@@ -588,11 +588,11 @@ monitor-view-headphone-route = Headphone route
 monitor-view-source-original-level-forwarded-db = Source: original level · forwarded: +{ $gain } dB{ $limiter }
 monitor-view-limited = { " " }/ limited
 monitor-view-blue-source-orange-forwarded-fixed-100 = Blue: source / orange: forwarded · fixed ±100%
-monitor-view-opends-file-recording-stopped = OpenDS · File recording stopped
+monitor-view-corda-file-recording-stopped = Corda · File recording stopped
 
 ## persistence
 
-persistence-opends-is-already-running-use-its-existing = OpenDS is already running. Use its existing tray icon.
+persistence-corda-is-already-running-use-its-existing = Corda is already running. Use its existing tray icon.
 # Parameters: $error
 persistence-could-not-create-process-lock = Could not create process lock: { $error }
 
@@ -759,7 +759,6 @@ update-latest = New version
 
 update-github = Download on GitHub
 
-update-gitee = Download on Gitee (recommended in China)
 capture-settings-title = Captures
 capture-settings-description = The Create button, recent gameplay and where captures are saved.
 settings-create-button = Create button
@@ -774,6 +773,6 @@ capture-minutes-unit = min
 capture-buffer-note = Up to 15 min stays in memory (per minute: ~77 MB at 1080p, ~35 MB at 720p); 30 and 60 min use the disk.
 capture-folder-choose = Choose…
 capture-folder-default = Default
-capture-folder-note = Leave empty to use Pictures\OpenDS and Videos\OpenDS.
+capture-folder-note = Leave empty to use Pictures\Corda and Videos\Corda.
 capture-folder-title = Choose where captures are saved
 capture-resolution = Resolution (clips and recordings)

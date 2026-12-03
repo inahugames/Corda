@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn command_uses_the_selected_executable_in_a_unicode_directory() {
         let root =
-            std::env::temp_dir().join(format!("opends-command-{}-中文 空格", std::process::id()));
+            std::env::temp_dir().join(format!("corda-command-{}-中文 空格", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let selected = root.join("usbip.exe");
         std::fs::copy(

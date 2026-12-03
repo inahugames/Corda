@@ -468,6 +468,10 @@ impl Overlay {
     }
 
     unsafe fn activate(&mut self) {
+        // Screenshot has its own sound; everything else gets the select click.
+        if self.selected == 0 || ITEMS[self.selected - 1].0 != Action::Screenshot {
+            crate::sounds::click(1);
+        }
         if self.selected == 0 {
             // Open the newest capture, like the console's capture card.
             if let Some(latest) = &self.latest {
@@ -567,6 +571,7 @@ impl Overlay {
                     .as_ref()
                     .and_then(|(choices, index)| choices.get(*index).copied());
                 if let Some(seconds) = seconds {
+                    crate::sounds::click(1);
                     self.save_clip(seconds);
                 }
             }
@@ -1354,7 +1359,7 @@ unsafe extern "system" fn window_proc(
 
 unsafe fn run() {
     let instance = GetModuleHandleW(null());
-    let class = wide("OpenDSShareOverlay");
+    let class = wide("CordaShareOverlay");
     let mut wc: WNDCLASSEXW = std::mem::zeroed();
     wc.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
     wc.lpfnWndProc = Some(window_proc);
@@ -1364,7 +1369,7 @@ unsafe fn run() {
         crate::logging::record("Share overlay: RegisterClassExW failed");
         return;
     }
-    let title = wide("OpenDS capture");
+    let title = wide("Corda capture");
     let hwnd = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         class.as_ptr(),

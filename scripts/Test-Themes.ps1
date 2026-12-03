@@ -1,10 +1,10 @@
 [CmdletBinding()]
-param([string]$Executable = (Join-Path $PSScriptRoot '../target/release/opends.exe'))
+param([string]$Executable = (Join-Path $PSScriptRoot '../target/release/corda.exe'))
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $exe = [IO.Path]::GetFullPath($Executable)
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-$fixture = [IO.Path]::GetFullPath((Join-Path $tempRoot ('OpenDS-theme-validation-' + [Guid]::NewGuid().ToString('N'))))
+$fixture = [IO.Path]::GetFullPath((Join-Path $tempRoot ('Corda-theme-validation-' + [Guid]::NewGuid().ToString('N'))))
 if (!$fixture.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid fixture location.' }
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $names = @('LOCALAPPDATA','OPENDS_UI_SMOKE_THEME','OPENDS_UI_SMOKE_LANGUAGE','OPENDS_UI_SMOKE_DPI','OPENDS_UI_SMOKE_SECONDS','OPENDS_UI_SMOKE_PAGE','OPENDS_UI_SMOKE_SKIP_DIALOGS','OPENDS_UI_SMOKE_THEME_STRESS','OPENDS_UI_SMOKE_SYSTEM_THEME','OPENDS_UI_SMOKE_EXPAND')

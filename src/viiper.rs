@@ -500,7 +500,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "需配套 libVIIPER.dll；由 opends doctor 检测"]
+    #[ignore = "需配套 libVIIPER.dll；由 corda doctor 检测"]
     fn dll_loads() {
         // DLL 需在 exe 同目录或 vendor/viiper/ 下
         assert!(is_available(), "libVIIPER.dll 未找到");

@@ -1,6 +1,6 @@
 //! 最小 HID 枚举与读写封装，手写 FFI，不引入外部 crate。
 //!
-//! 只覆盖 OpenDS 需要的部分：枚举 HID 接口、读属性与 caps、同步读报告。
+//! 只覆盖 Corda 需要的部分：枚举 HID 接口、读属性与 caps、同步读报告。
 
 use std::ffi::c_void;
 use std::ptr;
@@ -567,7 +567,7 @@ mod tests {
     }
     #[test]
     fn native_read_timeout_cancels_before_reusing_buffer_and_preserves_bidirectional_io() {
-        let name: Vec<u16> = format!("\\\\.\\pipe\\opends-io-test-{}", std::process::id())
+        let name: Vec<u16> = format!("\\\\.\\pipe\\corda-io-test-{}", std::process::id())
             .encode_utf16()
             .chain(Some(0))
             .collect();

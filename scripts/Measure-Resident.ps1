@@ -4,12 +4,12 @@ param(
     [int]$ProcessId,
     [ValidateRange(0.01,720)][double]$Hours = 168,
     [ValidateRange(1,3600)][int]$IntervalSeconds = 60,
-    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'OpenDS\measurements')
+    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'Corda\measurements')
 )
 $ErrorActionPreference = 'Stop'
 if ($ProcessId) { $process = Get-Process -Id $ProcessId } else {
-    $candidates = @(Get-Process opends -ErrorAction SilentlyContinue)
-    if ($candidates.Count -ne 1) { throw 'Specify -ProcessId when there is not exactly one OpenDS process' }
+    $candidates = @(Get-Process corda -ErrorAction SilentlyContinue)
+    if ($candidates.Count -ne 1) { throw 'Specify -ProcessId when there is not exactly one Corda process' }
     $process = $candidates[0]
 }
 $identityTime = $process.StartTime

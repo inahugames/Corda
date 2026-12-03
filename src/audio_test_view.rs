@@ -24,7 +24,7 @@ pub struct Dialog {
 impl Dialog {
     pub fn new(parent: HWND, monitor: Arc<Monitor>) -> Result<Self, String> {
         unsafe {
-            let class = wide("OpenDSAudioTest");
+            let class = wide("CordaAudioTest");
             let mut wc: WNDCLASSW = std::mem::zeroed();
             wc.hInstance = GetModuleHandleW(null());
             wc.lpfnWndProc = Some(proc);
@@ -46,7 +46,7 @@ impl Dialog {
             s.hwnd = CreateWindowExW(
                 WS_EX_DLGMODALFRAME,
                 class.as_ptr(),
-                wide(crate::tr!(audio_test_view_opends_microphone_test)).as_ptr(),
+                wide(crate::tr!(audio_test_view_corda_microphone_test)).as_ptr(),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,

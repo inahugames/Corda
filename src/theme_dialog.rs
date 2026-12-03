@@ -143,7 +143,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) -> L
 pub fn show(parent: HWND, request: Request<'_>) -> Result<Response, String> {
     unsafe {
         let instance = GetModuleHandleW(null());
-        let name = wide("OpenDSThemedDialog");
+        let name = wide("CordaThemedDialog");
         let mut wc: WNDCLASSW = std::mem::zeroed();
         wc.hInstance = instance;
         wc.lpszClassName = name.as_ptr();
@@ -487,8 +487,8 @@ pub fn show(parent: HWND, request: Request<'_>) -> Result<Response, String> {
 pub fn smoke_unowned() -> Result<(), String> {
     for dpi in [96, 144, 192] {
         let response = show(null_mut(), Request {
-            title: "OpenDS · DPI test",
-            message: "OpenDS 已在运行；请从现有托盘实例操作。\nOpenDS is already running. Use the existing tray instance.",
+            title: "Corda · DPI test",
+            message: "Corda 已在运行；请从现有托盘实例操作。\nCorda is already running. Use the existing tray instance.",
             buttons: &[(IDOK, "确定(&O) / &OK"), (IDCANCEL, "稍后(&L) / &Later")],
             default: IDOK,
             cancel: IDCANCEL,

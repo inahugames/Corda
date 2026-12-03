@@ -175,24 +175,24 @@ mod platform {
         }
     }
 
-    /// Where screenshots go: the configured folder, else Pictures\OpenDS.
+    /// Where screenshots go: the configured folder, else Pictures\Corda.
     pub fn screenshot_root(configured: &str) -> PathBuf {
         if !configured.trim().is_empty() {
             return PathBuf::from(configured.trim()).join("Screenshots");
         }
         known_folder(&FOLDERID_Pictures)
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("OpenDS")
+            .join("Corda")
     }
 
-    /// Where video clips go: the configured folder, else Videos\OpenDS.
+    /// Where video clips go: the configured folder, else Videos\Corda.
     pub fn video_root(configured: &str) -> PathBuf {
         if !configured.trim().is_empty() {
             return PathBuf::from(configured.trim()).join("Videos");
         }
         known_folder(&FOLDERID_Videos)
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("OpenDS")
+            .join("Corda")
     }
 
     pub struct Device {
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn png_round_trips() {
-        let dir = std::env::temp_dir().join(format!("opends-png-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("corda-png-{}", std::process::id()));
         let target = Target {
             game: "Test Game".into(),
             stamp: "20261202_120000".into(),

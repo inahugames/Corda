@@ -1,12 +1,12 @@
 [package]
-name = "opends"
+name = "corda"
 version = "0.4.3"
 edition = "2021"
 description = "DualSense input virtualization and forwarding for Windows"
 license = "GPL-3.0-or-later"
 
 [[bin]]
-name = "opends"
+name = "corda"
 path = "src/main.rs"
 
 [dependencies]

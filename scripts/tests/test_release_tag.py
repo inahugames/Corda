@@ -29,13 +29,13 @@ class ReleaseTagTests(unittest.TestCase):
         os.chdir(cls.repo)
         for name in ("owner", "other"):
             cls.run_command("gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "",
-                            "--quick-generate-key", f"OpenDS {name} fixture <{name}@example.test>", "ed25519", "sign", "1d")
+                            "--quick-generate-key", f"Corda {name} fixture <{name}@example.test>", "ed25519", "sign", "1d")
         key_list = cls.run_command("gpg", "--batch", "--with-colons", "--list-keys")
         cls.owner, cls.other = [line.split(":")[9] for line in key_list.splitlines() if line.startswith("fpr:")]
         cls.key_file = cls.root / "public.gpg"
         cls.run_command("gpg", "--batch", "--output", str(cls.key_file), "--export")
         cls.run_command("git", "init", "--quiet")
-        cls.run_command("git", "config", "user.name", "OpenDS fixture")
+        cls.run_command("git", "config", "user.name", "Corda fixture")
         cls.run_command("git", "config", "user.email", "fixture@example.test")
         cls.run_command("git", "config", "gpg.format", "openpgp")
         cls.run_command("git", "config", "user.signingkey", cls.owner)

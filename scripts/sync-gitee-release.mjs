@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const GITHUB = 'Jac0b-Shi/OpenDS';
-export const GITEE = 'Jac0b_Shi/OpenDS';
+export const GITHUB = 'Jac0b-Shi/Corda';
+export const GITEE = 'Jac0b_Shi/Corda';
 export const FINGERPRINT = 'B801AC543CB5B2BBF9407DB2EDDF1F5FEF954168';
 const API = `https://gitee.com/api/v5/repos/${GITEE}`;
 const GH_API = `https://api.github.com/repos/${GITHUB}`;
@@ -35,7 +35,7 @@ export async function curlUpload(url, body, { timeout = 180000, spawnImpl = spaw
   const args = ['--disable', '--silent', '--show-error', '--ipv4', '--http1.1', '--proto', '=https',
     '--connect-timeout', '15', '--max-time', String(timeout / 1000),
     '--speed-limit', '1024', '--speed-time', '45',
-    '--request', 'POST', '--header', 'User-Agent: OpenDS-release-sync',
+    '--request', 'POST', '--header', 'User-Agent: Corda-release-sync',
     '--header', `Content-Type: ${multipart.headers.get('content-type')}`,
     '--header', 'Expect:', '--data-binary', '@-', '--write-out', report, url];
   return new Promise((resolve, reject) => {
@@ -77,7 +77,7 @@ export function requester({ fetchImpl = fetch, githubToken = '', log = () => {},
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const once = async (url, { body, timeout = 30000 } = {}) => {
     ensure(!body || url.startsWith(`${API}/`), 'Credentials may only be sent to the Gitee repository API.');
-    const headers = { 'User-Agent': 'OpenDS-release-sync' };
+    const headers = { 'User-Agent': 'Corda-release-sync' };
     if (url.startsWith(`${GH_API}/`) && githubToken) headers.Authorization = `Bearer ${githubToken}`;
     if (body instanceof URLSearchParams) headers['Content-Type'] = 'application/x-www-form-urlencoded';
     // Log only the original public endpoint, never query strings, headers,
@@ -125,7 +125,7 @@ export function validateTag(tag, verification) {
     && verification.fingerprint === FINGERPRINT
     && /^[0-9a-f]{40}$/.test(verification.commit)
     && /^[0-9a-f]{40}$/.test(verification.tag_object), 'Missing or inconsistent owner signature verification.');
-  return [`OpenDS-${tag.slice(1)}-windows-x64.zip`, `OpenDS-${tag.slice(1)}-source.zip`, 'TAG-SIGNATURE.json', 'SHA256SUMS.txt'];
+  return [`Corda-${tag.slice(1)}-windows-x64.zip`, `Corda-${tag.slice(1)}-source.zip`, 'TAG-SIGNATURE.json', 'SHA256SUMS.txt'];
 }
 
 export function verifyAssets(tag, verification, files) {

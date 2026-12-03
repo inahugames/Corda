@@ -1,4 +1,4 @@
-"""Generate the small OpenDS controller icon using only the Python standard library."""
+"""Generate the small Corda controller icon using only the Python standard library."""
 import struct
 from pathlib import Path
 
@@ -40,5 +40,5 @@ if __name__ == '__main__':
     for size, block in zip(sizes, blocks):
         entries.append(struct.pack('<BBBBHHII', size, size, 0, 0, 1, 32, len(block), offset))
         offset += len(block)
-    dest = Path(__file__).resolve().parents[1] / 'assets' / 'opends.ico'
+    dest = Path(__file__).resolve().parents[1] / 'assets' / 'corda.ico'
     dest.write_bytes(struct.pack('<HHH', 0, 1, len(sizes)) + b''.join(entries) + b''.join(blocks))

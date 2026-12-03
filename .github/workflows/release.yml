@@ -57,7 +57,7 @@ jobs:
       # No repository code is executed in this job with the release write token.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2 (node24)
         with:
-          name: OpenDS-windows-x64
+          name: Corda-windows-x64
           path: dist
           digest-mismatch: error
       - name: Prepare paired archives and verified tag receipt
@@ -75,8 +75,8 @@ jobs:
             if [[ "$file" == *-source.zip ]]; then sources+=("$file"); else binaries+=("$file"); fi
           done
           [[ ${#binaries[@]} == 1 && ${#sources[@]} == 1 ]] || { echo 'Expected exactly one binary/source ZIP pair.' >&2; exit 1; }
-          mv "${binaries[0]}" "dist/OpenDS-${VERSION}-windows-x64.zip"
-          mv "${sources[0]}" "dist/OpenDS-${VERSION}-source.zip"
+          mv "${binaries[0]}" "dist/Corda-${VERSION}-windows-x64.zip"
+          mv "${sources[0]}" "dist/Corda-${VERSION}-source.zip"
           jq -n --arg tag "$GITHUB_REF_NAME" --arg commit "$COMMIT" --arg object "$TAG_OBJECT" --arg signer "$FINGERPRINT" \
             '{tag:$tag,commit:$commit,tag_object:$object,authorized_primary_fingerprint:$signer}' > dist/TAG-SIGNATURE.json
           (cd dist && sha256sum ./*.zip TAG-SIGNATURE.json > SHA256SUMS.txt)
@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           remote_object="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)"
           [[ "$remote_object" == "$TAG_OBJECT" ]] || { echo 'Remote tag changed after verification.' >&2; exit 1; }
-          args=("$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt dist/TAG-SIGNATURE.json --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "OpenDS ${VERSION}" --generate-notes)
+          args=("$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt dist/TAG-SIGNATURE.json --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Corda ${VERSION}" --generate-notes)
           if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
           # Existing releases are never silently overwritten. If asset upload
           # fails, the draft remains unpublished for inspection and recovery.

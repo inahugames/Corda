@@ -226,7 +226,7 @@ pub fn start(settings: Settings) {
         let dir = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir)
-            .join("OpenDS")
+            .join("Corda")
             .join("replay");
         let _ = std::fs::remove_dir_all(&dir);
         if let Err(e) = std::fs::create_dir_all(&dir) {

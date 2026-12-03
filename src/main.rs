@@ -1,4 +1,4 @@
-//! OpenDS：蓝牙 DualSense 与本机虚拟 USB DualSense 之间的桥接。
+//! Corda：蓝牙 DualSense 与本机虚拟 USB DualSense 之间的桥接。
 #![cfg_attr(
     all(windows, not(debug_assertions), not(test)),
     windows_subsystem = "windows"
@@ -38,6 +38,7 @@ mod i18n;
 mod language_pack;
 mod logging;
 mod microphone;
+mod migrate;
 mod monitor;
 mod monitor_recording;
 mod monitor_view;
@@ -156,7 +157,7 @@ fn cli() -> Result<(), String> {
         "--help" | "-h" | "help" => {
             println!(
                 "{}",
-                crate::tr!(main_opends_opends_gui_settings_and_tray_default)
+                crate::tr!(main_corda_corda_gui_settings_and_tray_default)
             );
             return Ok(());
         }
@@ -208,7 +209,7 @@ fn cli() -> Result<(), String> {
         "gui" | "tray" | "bridge" | "restore" => {}
         _ => {
             return Err(crate::tr!(
-                main_unknown_command_use_opends_help,
+                main_unknown_command_use_corda_help,
                 command = crate::i18n_arg!(command)
             ))
         }
@@ -271,6 +272,7 @@ fn cli() -> Result<(), String> {
     error.map_or(Ok(()), Err)
 }
 fn main() {
+    migrate::run();
     let language = if std::env::args().nth(1).as_deref() == Some("ui-smoke-test") {
         std::env::var("OPENDS_UI_SMOKE_LANGUAGE").unwrap_or_else(|_| "auto".into())
     } else {
@@ -279,6 +281,7 @@ fn main() {
             .unwrap_or_else(|_| "auto".into())
     };
     i18n::initialize(&language);
+    migrate::finish();
     let gui = std::env::args()
         .nth(1)
         .is_none_or(|s| s == "gui" || s == "tray");
@@ -308,14 +311,14 @@ fn main() {
             restart::launch_pending().map_err(|e| crate::tr!(language_restart_error, error = e))
         }
     }) {
-        eprintln!("OpenDS：{e}");
+        eprintln!("Corda：{e}");
         if gui && !shutdown::ending() {
             appearance::initialize(
                 config::Config::load(&config::Config::path())
                     .map(|c| c.theme)
                     .unwrap_or_default(),
             );
-            theme_dialog::message(std::ptr::null_mut(), "OpenDS", &e);
+            theme_dialog::message(std::ptr::null_mut(), "Corda", &e);
         }
         std::process::exit(1);
     }

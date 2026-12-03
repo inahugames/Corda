@@ -1,6 +1,6 @@
 """让手柄灯条红绿蓝交替，用于目视验证输出反馈链路。
 
-需要先运行 opends.exe bridge。
+需要先运行 corda.exe bridge。
 """
 
 import ctypes
@@ -47,7 +47,7 @@ def main():
     seconds = int(sys.argv[1]) if len(sys.argv) > 1 else 30
     dev = find_virtual()
     if not dev:
-        print("未找到虚拟设备（IN=64），请先运行 opends.exe bridge")
+        print("未找到虚拟设备（IN=64），请先运行 corda.exe bridge")
         return 1
 
     print(f"灯条循环 {seconds} 秒（红→绿→蓝，每种 2 秒）")

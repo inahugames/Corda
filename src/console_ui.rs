@@ -794,7 +794,7 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
             ),
             toggle(
                 Id::AutoStart,
-                "Start the bridge when OpenDS opens",
+                "Start the bridge when Corda opens",
                 "Wait for the controller from the start",
                 c.auto_start,
             ),
@@ -812,7 +812,7 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
             toggle(
                 Id::Fullscreen,
                 "Open full screen",
-                "Use OpenDS like a console menu on a TV",
+                "Use Corda like a console menu on a TV",
                 c.console_fullscreen,
             ),
         ],
@@ -876,6 +876,18 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
                     value: Value::Action(file(Sound::LowBattery)),
                 },
                 Row {
+                    id: Id::SoundFile(Sound::Navigate),
+                    title: "Navigate",
+                    detail: "Moving between items, on the PC".into(),
+                    value: Value::Action(file(Sound::Navigate)),
+                },
+                Row {
+                    id: Id::SoundFile(Sound::Select),
+                    title: "Select",
+                    detail: "Choosing an item, on the PC".into(),
+                    value: Value::Action(file(Sound::Select)),
+                },
+                Row {
                     id: Id::SoundFile(Sound::OpenBar),
                     title: "Capture bar opens",
                     detail: "Plays on the PC".into(),
@@ -898,7 +910,7 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
         3 => vec![Row {
             id: Id::Language,
             title: "Language",
-            detail: "Changing it restarts OpenDS".into(),
+            detail: "Changing it restarts Corda".into(),
             value: Value::Action(if c.language == "auto" {
                 "Automatic".into()
             } else {
@@ -908,14 +920,14 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
         _ => vec![
             Row {
                 id: Id::Version,
-                title: "OpenDS",
-                detail: "DualSense over Bluetooth with captures".into(),
+                title: "Corda",
+                detail: "Based on OpenDS by Jac0b-Shi · GPL-3.0".into(),
                 value: Value::Info(format!("Version {}", env!("CARGO_PKG_VERSION"))),
             },
             toggle(
                 Id::Updates,
                 "Check for updates",
-                "Look for new versions when OpenDS starts",
+                "Look for new versions when Corda starts",
                 c.check_updates,
             ),
         ],
@@ -978,7 +990,7 @@ fn capture_rows(c: &Config) -> Vec<Row> {
             id: Id::Folder,
             title: "Save to",
             detail: if c.share_folder.trim().is_empty() {
-                "Pictures\\OpenDS and Videos\\OpenDS".into()
+                "Pictures\\Corda and Videos\\Corda".into()
             } else {
                 c.share_folder.clone()
             },
@@ -1254,48 +1266,9 @@ fn ago(t: SystemTime) -> String {
 
 // ---------------------------------------------------------------- sounds
 
-fn tone(freq: f32, ms: u32, volume: f32) -> Vec<u8> {
-    let rate = 44_100u32;
-    let n = rate * ms / 1000;
-    let mut data = Vec::with_capacity(44 + n as usize * 2);
-    data.extend_from_slice(b"RIFF");
-    data.extend_from_slice(&(36 + n * 2).to_le_bytes());
-    data.extend_from_slice(b"WAVEfmt ");
-    data.extend_from_slice(&16u32.to_le_bytes());
-    data.extend_from_slice(&1u16.to_le_bytes());
-    data.extend_from_slice(&1u16.to_le_bytes());
-    data.extend_from_slice(&rate.to_le_bytes());
-    data.extend_from_slice(&(rate * 2).to_le_bytes());
-    data.extend_from_slice(&2u16.to_le_bytes());
-    data.extend_from_slice(&16u16.to_le_bytes());
-    data.extend_from_slice(b"data");
-    data.extend_from_slice(&(n * 2).to_le_bytes());
-    for i in 0..n {
-        let t = i as f32 / rate as f32;
-        let envelope = (1. - i as f32 / n as f32).powi(3) * (i as f32 / 60.).min(1.);
-        let v = (t * freq * std::f32::consts::TAU).sin() * envelope * volume;
-        data.extend_from_slice(&((v * 32767.) as i16).to_le_bytes());
-    }
-    data
-}
-
 pub(crate) fn play(kind: u8) {
-    use std::sync::OnceLock;
-    static MOVE: OnceLock<Vec<u8>> = OnceLock::new();
-    static PRESS: OnceLock<Vec<u8>> = OnceLock::new();
-    let sound = if kind == 0 {
-        MOVE.get_or_init(|| tone(1760., 35, 0.12))
-    } else {
-        PRESS.get_or_init(|| tone(1046., 70, 0.16))
-    };
-    unsafe {
-        use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-        let _ = PlaySoundW(
-            windows::core::PCWSTR(sound.as_ptr() as *const u16),
-            None,
-            SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
-        );
-    }
+    use crate::sounds::Sound;
+    crate::sounds::play_on_pc(if kind == 0 { Sound::Navigate } else { Sound::Select });
 }
 
 // ---------------------------------------------------------------- window
@@ -2906,7 +2879,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LP
 pub fn create(host: Box<dyn Host>) -> Result<(), String> {
     unsafe {
         let instance = GetModuleHandleW(null());
-        let class = wide("OpenDSConsole");
+        let class = wide("CordaConsole");
         let mut wc: WNDCLASSEXW = std::mem::zeroed();
         wc.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
         wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -2924,7 +2897,7 @@ pub fn create(host: Box<dyn Host>) -> Result<(), String> {
         let (aw, ah) = (work.right - work.left, work.bottom - work.top);
         let w = (1280 * dpi / 96).min(aw * 92 / 100);
         let h = (800 * dpi / 96).min(ah * 92 / 100);
-        let title = wide("OpenDS");
+        let title = wide("Corda");
         let hwnd = CreateWindowExW(
             0,
             class.as_ptr(),
@@ -3110,7 +3083,7 @@ mod tests {
 
     #[test]
     fn wav_header_is_consistent() {
-        let w = tone(1000., 10, 0.1);
+        let w = crate::sounds::wav(&crate::sounds::builtin(crate::sounds::Sound::Select));
         assert_eq!(&w[0..4], b"RIFF");
         assert_eq!(
             u32::from_le_bytes(w[4..8].try_into().unwrap()) as usize,

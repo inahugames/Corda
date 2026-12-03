@@ -644,7 +644,7 @@ fn spawn_with_sink<S: OutputSink>(
     cfg: Config,
 ) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
-        .name("opends-output".into())
+        .name("corda-output".into())
         .spawn(move || {
             let stats = session.stats.clone();
             let _priority = cfg
@@ -754,7 +754,7 @@ fn spawn_with_sink<S: OutputSink>(
                 let mut has_pcm = consume
                     && (std::mem::take(&mut pending_pcm)
                         || session.pcm.read_into(generation, &mut pcm_block));
-                // OpenDS's own notification sounds share the speaker stream.
+                // Corda's own notification sounds share the speaker stream.
                 if consume && crate::sounds::mix_into(&mut pcm_block, has_pcm) {
                     has_pcm = true;
                 }

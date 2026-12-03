@@ -63,7 +63,7 @@ pub fn record(line: &str) {
     let writer = LOG.get_or_init(|| {
         Mutex::new(
             std::env::var_os("LOCALAPPDATA")
-                .and_then(|root| Log::new(PathBuf::from(root).join("OpenDS/logs/opends.log")).ok()),
+                .and_then(|root| Log::new(PathBuf::from(root).join("Corda/logs/corda.log")).ok()),
         )
     });
     if let Ok(mut log) = writer.lock() {
@@ -84,14 +84,14 @@ mod tests {
     #[test]
     fn rotation_bounds_files_and_keeps_newest_records() {
         let root = std::env::temp_dir().join(format!(
-            "opends-log-{}-{}",
+            "corda-log-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
-        let path = root.join("opends.log");
+        let path = root.join("corda.log");
         {
             let mut log = Log::new(path.clone()).unwrap();
             for i in 0..2200 {

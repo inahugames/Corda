@@ -83,7 +83,7 @@ mod tests {
     #[test]
     fn custom_unicode_directories_and_hidhide_layouts_are_supported() {
         let root =
-            std::env::temp_dir().join(format!("opends-paths-{}-中文 空格", std::process::id()));
+            std::env::temp_dir().join(format!("corda-paths-{}-中文 空格", std::process::id()));
         std::fs::create_dir_all(root.join("x64")).unwrap();
         std::fs::write(root.join("wusbip.exe"), []).unwrap();
         assert!(Component::Usbip.validate_directory(&root).is_err());

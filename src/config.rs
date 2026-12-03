@@ -1,6 +1,6 @@
 //! 配置结构与默认值。
 //!
-//! 解析 UTF-8 INI 的 `[opends]` 段（兼容旧 `[ds5]`），再做范围钳制。
+//! 解析 UTF-8 INI 的 `[corda]` 段（兼容旧 `[ds5]`），再做范围钳制。
 
 use std::{
     fmt,
@@ -129,7 +129,7 @@ pub struct Config {
     pub share_enabled: bool,
     /// Clicking the left half of the touchpad sends Create to the game instead.
     pub share_touchpad_create: bool,
-    /// Capture folder; empty uses Pictures\OpenDS and Videos\OpenDS.
+    /// Capture folder; empty uses Pictures\Corda and Videos\Corda.
     pub share_folder: String,
     /// Keep the last minutes of gameplay for "Recent gameplay".
     pub share_replay: bool,
@@ -152,6 +152,8 @@ pub struct Config {
     pub sound_low_battery: String,
     pub sound_open_bar: String,
     pub sound_screenshot: String,
+    pub sound_navigate: String,
+    pub sound_select: String,
 }
 
 impl Default for Config {
@@ -212,6 +214,8 @@ impl Default for Config {
             sound_low_battery: String::new(),
             sound_open_bar: String::new(),
             sound_screenshot: String::new(),
+            sound_navigate: String::new(),
+            sound_select: String::new(),
         }
     }
 }
@@ -284,6 +288,8 @@ impl Config {
                 self.sound_low_battery.clone(),
                 self.sound_open_bar.clone(),
                 self.sound_screenshot.clone(),
+                self.sound_navigate.clone(),
+                self.sound_select.clone(),
             ],
             controller_volume: self.controller_sound_volume.min(100),
         }
@@ -294,6 +300,8 @@ impl Config {
             crate::sounds::Sound::LowBattery => &mut self.sound_low_battery,
             crate::sounds::Sound::OpenBar => &mut self.sound_open_bar,
             crate::sounds::Sound::Screenshot => &mut self.sound_screenshot,
+            crate::sounds::Sound::Navigate => &mut self.sound_navigate,
+            crate::sounds::Sound::Select => &mut self.sound_select,
         }
     }
 
@@ -314,17 +322,20 @@ impl Config {
         // 兼容已有便携配置；新配置统一放在用户可写目录。
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
-                let portable = dir.join("opends.ini");
-                if portable.is_file() {
-                    return portable;
+                // A portable OpenDS folder keeps its old file name.
+                for name in ["corda.ini", "opends.ini"] {
+                    let portable = dir.join(name);
+                    if portable.is_file() {
+                        return portable;
+                    }
                 }
             }
         }
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("OpenDS")
-            .join("opends.ini")
+            .join("Corda")
+            .join("corda.ini")
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -355,7 +366,8 @@ impl Config {
             }
             if line.starts_with('[') {
                 section_ok =
-                    line.eq_ignore_ascii_case("[ds5]") || line.eq_ignore_ascii_case("[opends]");
+                    line.eq_ignore_ascii_case("[ds5]") || line.eq_ignore_ascii_case("[corda]")
+                        || line.eq_ignore_ascii_case("[opends]");
                 continue;
             }
             if !section_ok {
@@ -502,6 +514,8 @@ impl Config {
                 "sound_low_battery" => cfg.sound_low_battery = value.to_owned(),
                 "sound_open_bar" => cfg.sound_open_bar = value.to_owned(),
                 "sound_screenshot" => cfg.sound_screenshot = value.to_owned(),
+                "sound_navigate" => cfg.sound_navigate = value.to_owned(),
+                "sound_select" => cfg.sound_select = value.to_owned(),
                 _ => {}
             }
         }
@@ -533,7 +547,7 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let mut s = format!("[opends]\nconfig_version={}\n", Self::FORMAT_VERSION);
+        let mut s = format!("[corda]\nconfig_version={}\n", Self::FORMAT_VERSION);
         for (key, value) in self.commands.fields() {
             s.push_str(&format!("command_{key}={value}\n"));
         }
@@ -592,7 +606,9 @@ impl Config {
             sound_bridge_started,
             sound_low_battery,
             sound_open_bar,
-            sound_screenshot
+            sound_screenshot,
+            sound_navigate,
+            sound_select
         );
         if [
             &self.device_path,
@@ -670,7 +686,7 @@ mod tests {
     #[test]
     fn dependency_directories_round_trip_reset_and_reject_ini_injection() {
         let path = std::env::temp_dir().join(format!(
-            "opends-directory-config-{}.ini",
+            "corda-directory-config-{}.ini",
             std::process::id()
         ));
         let mut cfg = Config {
@@ -697,7 +713,7 @@ mod tests {
         cfg.save(&path).unwrap();
         let reset = Config::load(&path).unwrap();
         assert!(reset.usbip_directory.is_empty() && reset.hidhide_directory.is_empty());
-        assert!(Config::parse("[opends]\nport=3241")
+        assert!(Config::parse("[corda]\nport=3241")
             .unwrap()
             .usbip_directory
             .is_empty());
@@ -707,7 +723,7 @@ mod tests {
     fn language_defaults_to_system_and_round_trips_unknown_preferences() {
         assert_eq!(Config::default().language, "auto");
         let path =
-            std::env::temp_dir().join(format!("opends-language-config-{}.ini", std::process::id()));
+            std::env::temp_dir().join(format!("corda-language-config-{}.ini", std::process::id()));
         for code in ["auto", "en-US", "zh-CN", "de-DE"] {
             let cfg = Config {
                 language: code.into(),
@@ -736,7 +752,7 @@ mod tests {
             CloseAction::Ask
         );
         let path =
-            std::env::temp_dir().join(format!("opends-close-action-{}.ini", std::process::id()));
+            std::env::temp_dir().join(format!("corda-close-action-{}.ini", std::process::id()));
         for action in [CloseAction::Tray, CloseAction::Exit, CloseAction::Ask] {
             let cfg = Config {
                 close_action: action,
@@ -764,7 +780,7 @@ mod tests {
     fn parse_rejects_bad_values_and_ignores_other_sections() {
         assert!(Config::parse("reconnect=perhaps").is_err());
         assert!(Config::parse("port=abc").is_err());
-        let c = Config::parse("[other]\nport=9000\n[opends]\nbuffer=2\nauto_start=1\n").unwrap();
+        let c = Config::parse("[other]\nport=9000\n[corda]\nbuffer=2\nauto_start=1\n").unwrap();
         assert_eq!(c.port, 3241);
         assert_eq!(c.buffer, 2);
         assert!(c.auto_start);
@@ -781,7 +797,7 @@ mod tests {
         cfg.headphone_volume_override = true;
         cfg.headphone_override_volume = 96;
         let path = std::env::temp_dir().join(format!(
-            "opends-volume-migration-{}.ini",
+            "corda-volume-migration-{}.ini",
             std::process::id()
         ));
         cfg.save(&path).unwrap();
@@ -806,7 +822,7 @@ mod tests {
 
         let cfg = Config::parse("headphone_volume_override=true\nheadphone_volume=200").unwrap();
         let path =
-            std::env::temp_dir().join(format!("opends-headphones-{}.ini", std::process::id()));
+            std::env::temp_dir().join(format!("corda-headphones-{}.ini", std::process::id()));
         cfg.save(&path).unwrap();
         let loaded = Config::load(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -851,7 +867,7 @@ mod tests {
         );
         let c = Config::parse("microphone_buffer_ms=160\nbuffer=4").unwrap();
         let path =
-            std::env::temp_dir().join(format!("opends-mic-buffer-{}.ini", std::process::id()));
+            std::env::temp_dir().join(format!("corda-mic-buffer-{}.ini", std::process::id()));
         c.save(&path).unwrap();
         let saved = Config::load(&path).unwrap();
         assert_eq!(saved.microphone_buffer_ms, 160);
@@ -868,7 +884,7 @@ mod tests {
             50
         );
         assert!(Config::parse("microphone_gain_db=-1").is_err());
-        let path = std::env::temp_dir().join(format!("opends-gain-{}.ini", std::process::id()));
+        let path = std::env::temp_dir().join(format!("corda-gain-{}.ini", std::process::id()));
         let cfg = Config {
             microphone_gain_db: 24,
             ..Default::default()
@@ -890,7 +906,7 @@ mod theme_tests {
             ("theme=light", ThemeMode::Light),
             ("theme=dark", ThemeMode::Dark),
         ] {
-            let c = Config::parse(&format!("[opends]\n{raw}\n")).unwrap();
+            let c = Config::parse(&format!("[corda]\n{raw}\n")).unwrap();
             assert_eq!(c.theme, expected);
             assert_eq!(ThemeMode::from_index(c.theme.index()), expected);
             assert_eq!(ThemeMode::parse(&c.theme.to_string()), expected);

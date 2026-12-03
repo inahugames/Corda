@@ -213,7 +213,7 @@ impl BridgeController {
         self.state = state.clone();
         self.worker = Some(
             std::thread::Builder::new()
-                .name("opends-bridge".into())
+                .name("corda-bridge".into())
                 .spawn(move || {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         run(cfg, &state, limit)

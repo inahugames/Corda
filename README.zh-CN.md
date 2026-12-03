@@ -1,6 +1,8 @@
-# OpenDS
+# Corda
 
 |          |                      |
+
+Corda 是 Jac0b-Shi 的 [OpenDS](https://github.com/Jac0b-Shi/OpenDS) 的分支，沿用 GPL-3.0-or-later 许可证，增加了 PS5 风格的截图、录像与回放功能和主机风格界面。首次启动时会自动沿用已有 OpenDS 的设置。
 | -------- | -------------------- |
 | **简体中文** | [English](README.md) |
 
@@ -8,11 +10,11 @@
 
 ## 快速开始
 
-1. 解压 `OpenDS-…-windows-x64.zip` 到本地磁盘，保留全部文件。需要固定安装时，用 PowerShell 运行 `scripts/Install-OpenDS.ps1`。
+1. 解压 `Corda-…-windows-x64.zip` 到本地磁盘，保留全部文件。需要固定安装时，用 PowerShell 运行 `scripts/Install-Corda.ps1`。
 2. 在 Windows 蓝牙设置里配对 DualSense，退出其他占用该手柄的工具。手柄之前连过别的设备时，先进入配对模式：
    > 确认玩家指示灯已熄灭。如果亮着，长按 PS 键直到熄灭，并断开 USB 线。按住**创建键**，同时按住 **PS 键**，直到光条开始闪烁。然后在 Windows 蓝牙设置里选择手柄。
    > 步骤摘自 [PlayStation 官方配对教程](https://www.playstation.com/zh-hans-cn/support/hardware/pair-dualsense-controller-bluetooth/)。[Apple 支持文档](https://support.apple.com/zh-cn/HT211813) 对创建键的位置有更清楚的示意，配对按键相同。
-3. 双击 `opends.exe`。缺少驱动时按提示安装 USB/IP Win2 和 HidHide，并重启系统。
+3. 双击 `corda.exe`。缺少驱动时按提示安装 USB/IP Win2 和 HidHide，并重启系统。
 4. 在「连接与反馈」选中手柄并保存，回到概览点击「启动桥接」。
 5. 进入游戏。桥接启动后再开游戏，手柄才会被识别为完整设备。
 
@@ -39,13 +41,13 @@ LS、RS、L2、R2 均可单独设置「区分力度」（默认开启）。关�
 日常使用走图形界面。命令适合脚本化、批量操作，以及让 AI agent 代你检查状态或改配置——`doctor`、`list` 和 `startup status` 都输出纯文本，可以直接喂给模型。
 
 ```powershell
-.\opends.exe              # 打开设置界面
-.\opends.exe tray         # 后台运行，只显示托盘图标
-.\opends.exe bridge       # 直接桥接，Ctrl+C 停止
-.\opends.exe bridge 30    # 桥接 30 秒
-.\opends.exe list         # 列出已配对的蓝牙手柄
-.\opends.exe doctor       # 检查依赖
-.\opends.exe restore      # 恢复被隐藏的手柄
+.\corda.exe              # 打开设置界面
+.\corda.exe tray         # 后台运行，只显示托盘图标
+.\corda.exe bridge       # 直接桥接，Ctrl+C 停止
+.\corda.exe bridge 30    # 桥接 30 秒
+.\corda.exe list         # 列出已配对的蓝牙手柄
+.\corda.exe doctor       # 检查依赖
+.\corda.exe restore      # 恢复被隐藏的手柄
 ```
 
 ## 依赖
@@ -77,7 +79,7 @@ LS、RS、L2、R2 均可单独设置「区分力度」（默认开启）。关�
 
 ## 配置
 
-配置默认读取 `%LOCALAPPDATA%\OpenDS\opends.ini`。如果在 EXE 同目录放一份 `opends.ini`，会优先采用它，变成便携模式。
+配置默认读取 `%LOCALAPPDATA%\Corda\corda.ini`。如果在 EXE 同目录放一份 `corda.ini`，会优先采用它，变成便携模式。
 
 ```ini
 [ds5]
@@ -109,15 +111,15 @@ haptics_gain=10
 打开「常规设置」，勾选「登录 Windows 时在托盘运行」即可。安装时也可以一起配置：
 
 ```powershell
-.\scripts\Install-OpenDS.ps1 -Startup
+.\scripts\Install-Corda.ps1 -Startup
 ```
 
 需要脚本化时用命令：
 
 ```powershell
-.\opends.exe startup enable
-.\opends.exe startup status
-.\opends.exe startup disable
+.\corda.exe startup enable
+.\corda.exe startup status
+.\corda.exe startup disable
 ```
 
 自启走当前用户的 Run 项，不需要管理员权限。
@@ -126,11 +128,11 @@ haptics_gain=10
 
 **设备管理器里找不到手柄**
 
-物理手柄被 HidHide 隐藏了。退出 OpenDS 会自动恢复；异常退出后运行 `opends.exe restore`。
+物理手柄被 HidHide 隐藏了。退出 Corda 会自动恢复；异常退出后运行 `corda.exe restore`。
 
 **游戏里没有震动**
 
-先启动 OpenDS 再开游戏。游戏通常在启动时探测手柄类型和支持的能力。中途接入的手柄会被识别成输入设备，但能力探测不会重跑，震动、自适应扳机和灯效可能都不生效。
+先启动 Corda 再开游戏。游戏通常在启动时探测手柄类型和支持的能力。中途接入的手柄会被识别成输入设备，但能力探测不会重跑，震动、自适应扳机和灯效可能都不生效。
 
 **有震动但没声音**
 
@@ -152,7 +154,7 @@ Steam 的导航键组合键会把 PS 键加组合键翻译成系统快捷键（�
 
 **怎么排查连接问题**
 
-日志在 `%LOCALAPPDATA%\OpenDS\logs\opends.log`，自启和手动启动共用同一个文件，记录连接、断线、桥接错误和音频统计。单文件上限 1 MiB，保留 `opends.log.1`、`opends.log.2` 两份历史。每行开头是 Unix 秒级时间戳。
+日志在 `%LOCALAPPDATA%\Corda\logs\corda.log`，自启和手动启动共用同一个文件，记录连接、断线、桥接错误和音频统计。单文件上限 1 MiB，保留 `corda.log.1`、`corda.log.2` 两份历史。每行开头是 Unix 秒级时间戳。
 
 ## 兼容性
 
@@ -186,8 +188,8 @@ cargo test --locked --offline
 
 | 文件                            | 内容                                          |
 | ----------------------------- | ------------------------------------------- |
-| `OpenDS-<版本>-windows-x64.zip` | 可执行文件、DLL 和脚本                               |
-| `OpenDS-<版本>-source.zip`      | 完整源码：Rust 源码、`vendor/viiper-source`、依赖许可证清单 |
+| `Corda-<版本>-windows-x64.zip` | 可执行文件、DLL 和脚本                               |
+| `Corda-<版本>-source.zip`      | 完整源码：Rust 源码、`vendor/viiper-source`、依赖许可证清单 |
 | `SHA256SUMS.txt`              | 全部附件的校验和                                    |
 | `TAG-SIGNATURE.json`          | 签名标签的回执                                     |
 

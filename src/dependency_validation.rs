@@ -5,7 +5,7 @@ use crate::dependency_paths::Component;
 impl App {
     pub(super) fn test_dependency_directories(&self) -> Result<(), String> {
         let root = std::env::temp_dir().join(format!(
-            "opends-dependency-ui-{}-中文 空格",
+            "corda-dependency-ui-{}-中文 空格",
             std::process::id()
         ));
         std::fs::create_dir_all(root.join("x64")).map_err(|e| e.to_string())?;
@@ -102,9 +102,9 @@ impl App {
                 dependencies_usb_ip_win2_ude_hidhide_libviiper_opus,
                 usbip = crate::tr!(dependency_usbip_custom_invalid),
                 hidhide = crate::tr!(dependencies_not_accessible_check_driver_and_permissions),
-                viiper = crate::tr!(dependencies_matching_dll_missing_place_it_beside_opends),
+                viiper = crate::tr!(dependencies_matching_dll_missing_place_it_beside_corda),
                 opus = crate::tr!(dependencies_libopus_0_dll_missing_audio_and_native),
-                path = "opends.ini"
+                path = "corda.ini"
             );
             self.dependencies.set_text_unix2dos(&summary);
             unsafe {

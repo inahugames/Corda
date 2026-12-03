@@ -1,22 +1,24 @@
-# OpenDS
+# Corda
 
 **English** | [简体中文](README.zh-CN.md)
+
+Corda is a fork of [OpenDS](https://github.com/Jac0b-Shi/OpenDS) by Jac0b-Shi, released under the same GPL-3.0-or-later licence. It adds PS5-style captures (screenshots, recent gameplay, recording) and a console-style interface. Settings from an existing OpenDS install are copied over on first start.
 
 Turns a Bluetooth DualSense into a local virtual USB DualSense, so games treat it as a wired controller. Lightbar, adaptive triggers, rumble, speaker audio and haptics all come back to the physical pad.
 
 ## Quick Start
 
-1. Extract `OpenDS-…-windows-x64.zip` to a local disk and keep every file. For a fixed install, run `scripts/Install-OpenDS.ps1` in PowerShell.
+1. Extract `Corda-…-windows-x64.zip` to a local disk and keep every file. For a fixed install, run `scripts/Install-Corda.ps1` in PowerShell.
 2. Pair the DualSense in Windows Bluetooth settings and close any other tool that claims it. If the controller was paired to another device before, put it in pairing mode first:
 
    > Make sure the player indicator is off — hold the PS button until it goes dark — and unplug any USB cable. Hold the **Create** button and press the **PS** button until the light bar starts blinking. Then pick the controller in Windows Bluetooth settings.
 
    These steps come from Sony's [official pairing guide](https://www.playstation.com/en-hk/support/hardware/pair-dualsense-controller-bluetooth/). [Apple's support page](https://support.apple.com/en-euro/HT211813) shows where the Create button sits; the button combination is the same.
-3. Double-click `opends.exe`. If drivers are missing, follow the prompt to install USB/IP Win2 and HidHide, then reboot.
+3. Double-click `corda.exe`. If drivers are missing, follow the prompt to install USB/IP Win2 and HidHide, then reboot.
 4. Select the controller under **Connection & Feedback**, save, then click **Start Bridge** on the overview.
 5. Launch the game. Start the bridge first — the controller is only seen as a full device if it is present when the game starts.
 
-Closing the settings window keeps OpenDS in the tray. Stopping the bridge or exiting from the tray releases keys, removes the virtual device and makes the controller visible again.
+Closing the settings window keeps Corda in the tray. Stopping the bridge or exiting from the tray releases keys, removes the virtual device and makes the controller visible again.
 
 ## Input history and overlay
 
@@ -41,13 +43,13 @@ Times are based on received input, rather than game frame counts.
 The GUI covers everyday use. The commands are for scripting, batch changes, and letting an AI agent inspect or configure the bridge — `doctor`, `list` and `startup status` all print plain text that can be fed to a model directly.
 
 ```powershell
-.\opends.exe              # open the settings window
-.\opends.exe tray         # background mode, tray icon only
-.\opends.exe bridge       # bridge directly, Ctrl+C to stop
-.\opends.exe bridge 30    # bridge for 30 seconds
-.\opends.exe list         # list paired Bluetooth controllers
-.\opends.exe doctor       # check dependencies
-.\opends.exe restore      # restore a hidden controller
+.\corda.exe              # open the settings window
+.\corda.exe tray         # background mode, tray icon only
+.\corda.exe bridge       # bridge directly, Ctrl+C to stop
+.\corda.exe bridge 30    # bridge for 30 seconds
+.\corda.exe list         # list paired Bluetooth controllers
+.\corda.exe doctor       # check dependencies
+.\corda.exe restore      # restore a hidden controller
 ```
 
 ## Dependencies
@@ -79,7 +81,7 @@ Release archives already include libVIIPER and Opus.
 
 ## Configuration
 
-Settings default to `%LOCALAPPDATA%\OpenDS\opends.ini`. An `opends.ini` next to the executable takes precedence, which gives you portable mode.
+Settings default to `%LOCALAPPDATA%\Corda\corda.ini`. An `corda.ini` next to the executable takes precedence, which gives you portable mode.
 
 ```ini
 [ds5]
@@ -111,15 +113,15 @@ Restart the bridge after changing anything.
 Open **General settings** and tick **Run in tray when Windows starts**. You can also set it during installation:
 
 ```powershell
-.\scripts\Install-OpenDS.ps1 -Startup
+.\scripts\Install-Corda.ps1 -Startup
 ```
 
 For scripting:
 
 ```powershell
-.\opends.exe startup enable
-.\opends.exe startup status
-.\opends.exe startup disable
+.\corda.exe startup enable
+.\corda.exe startup status
+.\corda.exe startup disable
 ```
 
 Startup uses the current user's Run key and needs no administrator rights.
@@ -128,11 +130,11 @@ Startup uses the current user's Run key and needs no administrator rights.
 
 **The controller is missing from Device Manager**
 
-HidHide is hiding it. Exiting OpenDS restores it; after a crash, run `opends.exe restore`.
+HidHide is hiding it. Exiting Corda restores it; after a crash, run `corda.exe restore`.
 
 **No rumble in game**
 
-Start OpenDS before launching the game. Games usually probe the controller type and its capabilities at startup. A controller connected later is still recognized as an input device, but the capability probe does not run again — rumble, adaptive triggers and lighting may stay inactive.
+Start Corda before launching the game. Games usually probe the controller type and its capabilities at startup. A controller connected later is still recognized as an input device, but the capability probe does not run again — rumble, adaptive triggers and lighting may stay inactive.
 
 **Rumble but no sound**
 
@@ -154,7 +156,7 @@ If it only happens occasionally, you can also disable the individual Windows acc
 
 **How do I troubleshoot a connection problem?**
 
-Logs are in `%LOCALAPPDATA%\OpenDS\logs\opends.log`, shared by startup and manual launches. They record connections, disconnects, bridge errors and audio statistics. Each file is capped at 1 MiB, with `opends.log.1` and `opends.log.2` kept as history. Every line starts with a Unix timestamp in seconds.
+Logs are in `%LOCALAPPDATA%\Corda\logs\corda.log`, shared by startup and manual launches. They record connections, disconnects, bridge errors and audio statistics. Each file is capped at 1 MiB, with `corda.log.1` and `corda.log.2` kept as history. Every line starts with a Unix timestamp in seconds.
 
 ## Compatibility
 
@@ -188,8 +190,8 @@ Each version ships four files:
 
 | File | Contents |
 | --- | --- |
-| `OpenDS-<version>-windows-x64.zip` | executables, DLLs and scripts |
-| `OpenDS-<version>-source.zip` | full source: Rust code, `vendor/viiper-source`, dependency licence notices |
+| `Corda-<version>-windows-x64.zip` | executables, DLLs and scripts |
+| `Corda-<version>-source.zip` | full source: Rust code, `vendor/viiper-source`, dependency licence notices |
 | `SHA256SUMS.txt` | checksums for every asset |
 | `TAG-SIGNATURE.json` | receipt for the signed tag |
 

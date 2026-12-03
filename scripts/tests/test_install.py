@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parents[2]
 HARNESS = r'''
 param([string]$Mode)
 $ErrorActionPreference = 'Stop'
-$global:opendsTestCalls = 0
+$global:cordaTestCalls = 0
 function New-Object {
     param([string]$ComObject)
     if ($ComObject -ne 'WScript.Shell') { throw 'Unexpected COM request' }
-    $global:opendsTestCalls++
+    $global:cordaTestCalls++
     $shell = [pscustomobject]@{}
     $shell | Add-Member ScriptMethod CreateShortcut {
         param($path)
@@ -33,7 +33,7 @@ switch ($Mode) {
     'conflict' { $options.StartMenuShortcut = $true; $options.NoShortcut = $true }
 }
 & $env:TEST_INSTALL -Destination $env:TEST_DEST @options
-if ($global:opendsTestCalls -ne $(if ($Mode -eq 'explicit') {1} else {0})) { throw 'Shortcut consent was not respected' }
+if ($global:cordaTestCalls -ne $(if ($Mode -eq 'explicit') {1} else {0})) { throw 'Shortcut consent was not respected' }
 '''
 
 
@@ -43,14 +43,14 @@ def main():
         if not executable:
             raise SystemExit(f'Required test host not found: {shell}')
         for mode in ('default', 'legacy-no', 'explicit', 'conflict'):
-            with tempfile.TemporaryDirectory(prefix='opends-install-') as folder:
+            with tempfile.TemporaryDirectory(prefix='corda-install-') as folder:
                 fixture = Path(folder)
                 source = fixture / 'source'
                 for sub in ('scripts', 'licenses', 'docs'):
                     (source / sub).mkdir(parents=True)
-                script = source / 'scripts/Install-OpenDS.ps1'
-                shutil.copyfile(ROOT / 'scripts/Install-OpenDS.ps1', script)
-                for name in ('opends.exe', 'libVIIPER.dll', 'libopus-0.dll',
+                script = source / 'scripts/Install-Corda.ps1'
+                shutil.copyfile(ROOT / 'scripts/Install-Corda.ps1', script)
+                for name in ('corda.exe', 'libVIIPER.dll', 'libopus-0.dll',
                              'viiper-build-info.json', 'README.md', 'README.zh-CN.md',
                              'LICENSE', 'THIRD-PARTY.md', 'SHA256SUMS.txt'):
                     (source / name).write_bytes(b'fixture')
@@ -58,7 +58,7 @@ def main():
                 harness.write_text(HARNESS, encoding='utf-8-sig')
                 destination = fixture / 'installed'
                 destination.mkdir()
-                config = destination / 'opends.ini'
+                config = destination / 'corda.ini'
                 config.write_bytes(b'preserve existing settings')
                 environment = os.environ.copy()
                 environment.pop('PSModulePath', None)
@@ -77,9 +77,9 @@ def main():
                 assert link.exists() == (mode == 'explicit')
                 if mode == 'explicit':
                     data = json.loads(link.read_text(encoding='utf-8-sig'))
-                    assert Path(data['TargetPath']).samefile(destination / 'opends.exe'), data
+                    assert Path(data['TargetPath']).samefile(destination / 'corda.exe'), data
                     assert Path(data['WorkingDirectory']).samefile(destination), data
-                    assert Path(data['RequestedPath']).name == 'OpenDS.lnk'
+                    assert Path(data['RequestedPath']).name == 'Corda.lnk'
                 print(f'PASS {shell} {mode}')
 
 

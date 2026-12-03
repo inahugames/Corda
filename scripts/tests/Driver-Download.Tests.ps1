@@ -7,7 +7,7 @@ function Assert($Condition, [string]$Message) { if (!$Condition) { throw $Messag
 function Test-Asset($Item, [string]$Path) {
     if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ine $Item.sha256) { throw 'SHA256 mismatch in test fixture' }
 }
-$bytes = [Text.Encoding]::UTF8.GetBytes('OpenDS local driver download fixture')
+$bytes = [Text.Encoding]::UTF8.GetBytes('Corda local driver download fixture')
 $sha = [Security.Cryptography.SHA256]::Create()
 $hash = ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','').ToLowerInvariant()
 $sha.Dispose()
@@ -29,13 +29,13 @@ if ($PSVersionTable.PSVersion.Major -ge 7) {
 }
 $script:SystemCalls = 0
 function New-DriverSystemProxy { $script:SystemCalls++; throw 'System proxy resolution failure fixture' }
-$asset = New-Asset 'explicit.exe' 'http://driver.opends.invalid/asset'
+$asset = New-Asset 'explicit.exe' 'http://driver.corda.invalid/asset'
 Save-DriverAsset $asset (Join-Path $OutputDirectory $asset.file) ($FixtureProxy -replace '^http://','')
 Check-Saved $asset
 Assert ($script:SystemCalls -eq 0) 'Explicit proxy did not take priority'
 
 function New-DriverSystemProxy { $script:SystemCalls++; return (New-Object Net.WebProxy($FixtureProxy)) }
-$asset = New-Asset 'system.exe' 'http://driver.opends.invalid/asset'
+$asset = New-Asset 'system.exe' 'http://driver.corda.invalid/asset'
 Save-DriverAsset $asset (Join-Path $OutputDirectory $asset.file) $BrokenProxy
 Check-Saved $asset
 Assert ($script:SystemCalls -eq 1) 'System proxy fallback not used'

@@ -582,7 +582,7 @@ unsafe extern "system" fn control_proc(
     if msg == WM_NCDESTROY {
         scroll_message(hwnd, msg, w, l);
         crate::gdi_buffer::release(hwnd);
-        RemovePropW(hwnd, wide("OpenDS.ControlHot").as_ptr());
+        RemovePropW(hwnd, wide("Corda.ControlHot").as_ptr());
         RemoveWindowSubclass(hwnd, Some(control_proc), ID);
         return DefSubclassProc(hwnd, msg, w, l);
     }
@@ -810,7 +810,7 @@ unsafe extern "system" fn control_proc(
             y: ((l >> 16) as i16) as i32,
         };
         let hot = msg == WM_MOUSEMOVE && PtInRect(&rect, point) != 0;
-        let name = wide("OpenDS.ControlHot");
+        let name = wide("Corda.ControlHot");
         let previous = !GetPropW(hwnd, name.as_ptr()).is_null();
         hover_changed = previous != hot;
         if hot {
@@ -1201,7 +1201,7 @@ pub unsafe fn parent_message(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) -> Opt
         let m = &mut *(l as *mut MEASUREITEMSTRUCT);
         if m.CtlType == ODT_COMBOBOX
             || (m.CtlType == ODT_LISTBOX
-                && class(hwnd) == "opendscommandsettings"
+                && class(hwnd) == "cordacommandsettings"
                 && m.CtlID == 201)
         {
             m.itemHeight = crate::gui_theme::px(22, crate::gui_theme::window_dpi(hwnd)) as u32;
@@ -1243,7 +1243,7 @@ pub unsafe fn parent_message(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) -> Opt
     if msg == WM_DRAWITEM && l != 0 {
         let d = &*(l as *const DRAWITEMSTRUCT);
         let list =
-            d.CtlType == ODT_LISTBOX && class(hwnd) == "opendscommandsettings" && d.CtlID == 201;
+            d.CtlType == ODT_LISTBOX && class(hwnd) == "cordacommandsettings" && d.CtlID == 201;
         if d.CtlType == ODT_COMBOBOX || d.CtlType == ODT_MENU || list {
             let heading = list && d.itemData == 1;
             let selected = d.itemState & ODS_SELECTED != 0 && !heading;

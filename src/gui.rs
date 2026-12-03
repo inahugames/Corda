@@ -296,7 +296,7 @@ impl App {
                     work.left + (available.0 - size.0).max(0) / 2,
                     work.top + (available.1 - size.1 - theme::px(40, dpi)).max(0) / 2,
                 ))
-                .title(if smoke { "OpenDS · UI test" } else { "OpenDS" })
+                .title(if smoke { "Corda · UI test" } else { "Corda" })
                 .flags(
                     nwg::WindowFlags::WINDOW
                         | nwg::WindowFlags::RESIZABLE
@@ -357,7 +357,7 @@ impl App {
             button!(classic_rumble_test, crate::tr!(gui_classic_rumble_test));
             button!(restore, crate::tr!(gui_restore_controller_visibility));
             button!(minimize_to_tray, crate::tr!(gui_minimize_to_tray));
-            button!(quit, crate::tr!(gui_exit_opends));
+            button!(quit, crate::tr!(gui_exit_corda));
             button!(import_language, crate::tr!(language_import));
             button!(language_folder, crate::tr!(language_open_folder));
             nwg::ComboBox::builder()
@@ -419,7 +419,7 @@ impl App {
             input!(battery_threshold, &cfg.battery_threshold.to_string());
             cb!(
                 auto_start,
-                crate::tr!(gui_start_bridging_when_opends_opens),
+                crate::tr!(gui_start_bridging_when_corda_opens),
                 cfg.auto_start
             );
             cb!(
@@ -652,7 +652,7 @@ impl App {
             input!(app_path, "");
             button!(add, crate::tr!(gui_add_application));
             button!(remove, crate::tr!(gui_remove_selected));
-            button!(add_self, crate::tr!(gui_allow_opends_access));
+            button!(add_self, crate::tr!(gui_allow_corda_access));
             button!(doctor, crate::tr!(gui_check_again));
             button!(usbip, crate::tr!(gui_install_usb_ip_win2));
             button!(hidhide_link, crate::tr!(gui_install_hidhide));
@@ -687,7 +687,7 @@ impl App {
             nwg::TrayNotification::builder()
                 .parent(window)
                 .icon(Some(&ui.icon))
-                .tip(Some("OpenDS"))
+                .tip(Some("Corda"))
                 .build(&mut ui.tray)?;
             nwg::Menu::builder()
                 .parent(window)
@@ -700,7 +700,7 @@ impl App {
                 (crate::tr!(command_menu_show), &mut ui.command_show_menu),
                 (crate::tr!(command_menu_lock), &mut ui.command_lock_menu),
                 (crate::tr!(command_reset), &mut ui.command_reset_menu),
-                (crate::tr!(gui_exit_opends), &mut ui.exit_menu),
+                (crate::tr!(gui_exit_corda), &mut ui.exit_menu),
             ] {
                 nwg::MenuItem::builder()
                     .parent(&ui.menu)
@@ -1299,7 +1299,7 @@ impl App {
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             )
         };
-        text(28, 36, 160, 40, "OpenDS", &f.title, theme::palette().text);
+        text(28, 36, 160, 40, "Corda", &f.title, theme::palette().text);
         text(
             28,
             78,
@@ -1642,12 +1642,12 @@ impl App {
     fn error(&self, e: impl Into<String>) {
         let e = e.into();
         self.controller.borrow().state.error(e.clone());
-        crate::theme_dialog::message(theme::hwnd(&self.window.handle), "OpenDS", &e);
+        crate::theme_dialog::message(theme::hwnd(&self.window.handle), "Corda", &e);
     }
     fn error_message(&self, id: crate::i18n::MessageId, e: impl Into<String>) {
         let e = e.into();
         self.controller.borrow().state.error_message(id, e.clone());
-        crate::theme_dialog::message(theme::hwnd(&self.window.handle), "OpenDS", &e);
+        crate::theme_dialog::message(theme::hwnd(&self.window.handle), "Corda", &e);
     }
     fn refresh_languages(&self) {
         let mut languages = crate::i18n::languages_in(&crate::i18n::directory());
@@ -3015,7 +3015,7 @@ impl App {
             crate::shortcuts::create(location).map(|path| {
                 crate::theme_dialog::message(
                     theme::hwnd(&self.window.handle),
-                    "OpenDS",
+                    "Corda",
                     &crate::tr!(shortcut_created, path = path.display().to_string()),
                 );
             })
@@ -3149,7 +3149,7 @@ pub fn smoke_test() -> Result<(), String> {
     }
     // Exercise the ownerless startup-error path before NWG creates any window.
     crate::theme_dialog::smoke_unowned()?;
-    let path = std::env::temp_dir().join(format!("opends-ui-smoke-{}.ini", std::process::id()));
+    let path = std::env::temp_dir().join(format!("corda-ui-smoke-{}.ini", std::process::id()));
     let result = run_inner(Config::default(), path.clone(), None, true, false);
     let _ = std::fs::remove_file(path);
     result
@@ -3176,7 +3176,7 @@ fn run_inner(
     #[cfg(debug_assertions)]
     let demo = if smoke && std::env::var_os("OPENDS_UI_SMOKE_DEMO").is_some() {
         app.window
-            .set_text(crate::tr!(gui_opends_ui_test_simulated_signals));
+            .set_text(crate::tr!(gui_corda_ui_test_simulated_signals));
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         Some((
             stop.clone(),
@@ -3527,7 +3527,7 @@ fn run_inner(
         let result = crate::theme_dialog::show(
             hwnd,
             crate::theme_dialog::Request {
-                title: "OpenDS · shutdown test",
+                title: "Corda · shutdown test",
                 message: "Shutdown test / 关机消息测试",
                 buttons: &[(IDOK, "OK")],
                 default: IDOK,
@@ -3594,7 +3594,7 @@ impl crate::console_ui::Host for ConsoleHost {
         Some(c)
     }
     fn apply(&self, config: Config) -> Result<(), String> {
-        let app = self.0.upgrade().ok_or("OpenDS is closing")?;
+        let app = self.0.upgrade().ok_or("Corda is closing")?;
         app.apply_console_config(config)
     }
     fn start_bridge(&self) {

@@ -63,7 +63,7 @@ impl std::fmt::Display for InstanceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::AlreadyRunning => f.write_str(crate::tr!(
-                persistence_opends_is_already_running_use_its_existing
+                persistence_corda_is_already_running_use_its_existing
             )),
             Self::System(e) => write!(
                 f,
@@ -79,6 +79,7 @@ impl std::fmt::Display for InstanceError {
 impl InstanceGuard {
     pub fn acquire() -> Result<Self, InstanceError> {
         Self::acquire_named("Global\\OpenDS.Controller.v1")
+        // Kept from OpenDS on purpose: an old OpenDS build and Corda must never drive the controller at once.
     }
     fn acquire_named(name: &str) -> Result<Self, InstanceError> {
         let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
@@ -101,7 +102,7 @@ mod tests {
     use super::*;
     fn temp() -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
-            "opends-storage-{}-{}",
+            "corda-storage-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -147,7 +148,7 @@ mod tests {
     #[test]
     fn second_instance_cannot_enter_until_first_guard_drops() {
         let name = format!(
-            "Local\\OpenDS.Test.{}.{}",
+            "Local\\Corda.Test.{}.{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

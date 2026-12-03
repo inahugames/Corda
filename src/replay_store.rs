@@ -500,7 +500,7 @@ mod tests {
 
     #[test]
     fn chunk_round_trip() {
-        let path = std::env::temp_dir().join(format!("opends-chunk-{}.bin", std::process::id()));
+        let path = std::env::temp_dir().join(format!("corda-chunk-{}.bin", std::process::id()));
         for target in [Some(path.clone()), None] {
             let in_memory = target.is_none();
             let mut w = ChunkWriter::create(target, params(), 100).unwrap();

@@ -45,7 +45,7 @@ pub fn finish_smoke() -> Result<(), String> {
         .ok()
         .and_then(|s| s.parse::<u32>().ok());
     if let Some(parent) = parent {
-        let path = std::env::temp_dir().join(format!("opends-restart-smoke-{parent}.done"));
+        let path = std::env::temp_dir().join(format!("corda-restart-smoke-{parent}.done"));
         let data = format!(
             "{}:{}",
             std::process::id(),

@@ -19,12 +19,18 @@ pub enum Sound {
     LowBattery,
     OpenBar,
     Screenshot,
+    /// Moving between items in menus and the capture bar.
+    Navigate,
+    /// Choosing an item in menus and the capture bar.
+    Select,
 }
-pub const ALL: [Sound; 4] = [
+pub const ALL: [Sound; 6] = [
     Sound::BridgeStarted,
     Sound::LowBattery,
     Sound::OpenBar,
     Sound::Screenshot,
+    Sound::Navigate,
+    Sound::Select,
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,7 +40,7 @@ pub struct Settings {
     /// Bridge started / low battery on the controller speaker.
     pub controller: bool,
     /// Custom files, by `Sound` order; empty = built-in.
-    pub files: [String; 4],
+    pub files: [String; 6],
     /// Level of the controller sounds, 0..=100. They are first brought to a
     /// common loudness, so quiet files and the soft defaults are audible.
     pub controller_volume: u8,
@@ -70,12 +76,18 @@ pub fn index(sound: Sound) -> usize {
 /// Quiet, short default sounds: soft sine tones with a fast attack and a
 /// gentle decay. Interleaved stereo at 48 kHz.
 pub fn builtin(sound: Sound) -> Vec<i16> {
+    match sound {
+        Sound::Navigate => return click_tone(1760., 0.035, 0.12),
+        Sound::Select => return click_tone(1046., 0.070, 0.16),
+        _ => {}
+    }
     // (start s, frequency Hz, length s, level 0..1)
     let notes: &[(f32, f32, f32, f32)] = match sound {
         Sound::BridgeStarted => &[(0.0, 784.0, 0.22, 0.16), (0.11, 1174.7, 0.30, 0.13)],
         Sound::LowBattery => &[(0.0, 659.3, 0.18, 0.14), (0.16, 523.3, 0.26, 0.13)],
         Sound::OpenBar => &[(0.0, 987.8, 0.12, 0.08)],
         Sound::Screenshot => &[(0.0, 1760.0, 0.035, 0.08), (0.05, 1318.5, 0.05, 0.07)],
+        Sound::Navigate | Sound::Select => &[],
     };
     let total = notes
         .iter()
@@ -100,6 +112,20 @@ pub fn builtin(sound: Sound) -> Vec<i16> {
     mono.iter()
         .flat_map(|v| {
             let s = (v.clamp(-1., 1.) * 32767.) as i16;
+            [s, s]
+        })
+        .collect()
+}
+
+/// The menu click: a sine with a cubic fade-out.
+fn click_tone(freq: f32, len: f32, volume: f32) -> Vec<i16> {
+    let n = (len * RATE as f32) as usize;
+    (0..n)
+        .flat_map(|i| {
+            let t = i as f32 / RATE as f32;
+            let envelope = (1. - i as f32 / n as f32).powi(3) * (i as f32 / 65.).min(1.);
+            let v = (t * freq * std::f32::consts::TAU).sin() * envelope * volume;
+            let s = (v * 32767.) as i16;
             [s, s]
         })
         .collect()
@@ -159,14 +185,9 @@ pub fn ui(sound: Sound) {
     }
 }
 
-/// The main window's soft navigation clicks, also used by the capture bar.
+/// Menu clicks in the main window and the capture bar: 0 = move, 1 = select.
 pub fn click(kind: u8) {
-    if settings().interface {
-        #[cfg(windows)]
-        crate::console_ui::play(kind);
-        #[cfg(not(windows))]
-        let _ = kind;
-    }
+    ui(if kind == 0 { Sound::Navigate } else { Sound::Select });
 }
 
 /// Plays on the PC regardless of settings (previewing a choice).
@@ -184,9 +205,11 @@ fn play_wav(data: Vec<u8>) {
     static CURRENT: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();
     let slot = CURRENT.get_or_init(|| Mutex::new(Vec::new()));
     if let Ok(mut current) = slot.lock() {
-        *current = data;
         unsafe {
             use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+            // Stop the previous sound before its buffer is freed.
+            let _ = PlaySoundW(windows::core::PCWSTR::null(), None, Default::default());
+            *current = data;
             let _ = PlaySoundW(
                 windows::core::PCWSTR(current.as_ptr() as *const u16),
                 None,
@@ -336,7 +359,7 @@ mod tests {
             let pcm = builtin(sound);
             let seconds = pcm.len() as f32 / 2. / RATE as f32;
             let peak = pcm.iter().map(|s| s.unsigned_abs()).max().unwrap();
-            assert!(seconds > 0.05 && seconds < 0.5, "{sound:?} {seconds}");
+            assert!(seconds > 0.02 && seconds < 0.5, "{sound:?} {seconds}");
             assert!(peak < (0.3 * 32767.) as u16, "{sound:?} {peak}");
         }
     }
