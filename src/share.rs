@@ -74,12 +74,15 @@ impl Default for Settings {
 pub struct Hub {
     /// Overlay window handle, 0 while the overlay is not running.
     pub window: AtomicIsize,
+    /// Main (console-style) window; gets D-pad/stick/Cross/Circle while focused.
+    pub ui_window: AtomicIsize,
     /// True from the moment the bridge asks for the bar until the overlay hides it.
     pub bar_open: AtomicBool,
     pub settings: Mutex<Settings>,
 }
 pub static HUB: Hub = Hub {
     window: AtomicIsize::new(0),
+    ui_window: AtomicIsize::new(0),
     bar_open: AtomicBool::new(false),
     settings: Mutex::new(Settings {
         enabled: true,
@@ -89,6 +92,8 @@ pub static HUB: Hub = Hub {
 };
 /// Registered window message carrying [`Event`] in `WPARAM`.
 pub const WM_SHARE: u32 = 0x8000 + 0x5A1; // WM_APP + 0x5A1
+/// Navigation for the main window; same value as `console_ui::WM_UI_NAV`.
+pub const WM_UI_NAV: u32 = 0x8000 + 0x5A3;
 
 pub fn configure(settings: Settings) {
     if let Ok(mut s) = HUB.settings.lock() {
@@ -221,6 +226,8 @@ pub struct ShareFilter {
     dpad_held_after_close: bool,
     navigation: Navigation,
     pending: Vec<Event>,
+    ui_navigation: Navigation,
+    ui_active: bool,
 }
 
 impl ShareFilter {
@@ -321,6 +328,31 @@ pub fn filter(state: &mut ShareFilter, usb: &mut [u8; 64], now: Duration) {
         Ok(s) => s.clone(),
         Err(_) => return,
     };
+    // While the main window has focus, the pad also navigates it.
+    let ui = HUB.ui_window.load(Ordering::Acquire);
+    #[cfg(windows)]
+    let focused = ui != 0 && unsafe { winapi::um::winuser::GetForegroundWindow() } as isize == ui;
+    #[cfg(not(windows))]
+    let focused = false;
+    if focused && !bar_open {
+        if state.ui_active {
+            let mut ui_events = Vec::new();
+            state.ui_navigation.events(usb, &mut ui_events);
+            for event in ui_events {
+                if event != Event::CloseBar {
+                    #[cfg(windows)]
+                    unsafe {
+                        winapi::um::winuser::PostMessageW(ui as _, WM_UI_NAV, event as usize, 0);
+                    }
+                }
+            }
+        } else {
+            state.ui_navigation.reset(usb);
+            state.ui_active = true;
+        }
+    } else {
+        state.ui_active = false;
+    }
     let events: Vec<Event> = state.apply(usb, now, &settings, bar_open).to_vec();
     for event in events {
         if event == Event::OpenBar {

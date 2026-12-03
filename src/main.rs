@@ -23,6 +23,7 @@ mod capture;
 mod command_recording;
 mod commands;
 mod config;
+mod console_ui;
 mod dependencies;
 mod dependency_paths;
 mod gdi_buffer;

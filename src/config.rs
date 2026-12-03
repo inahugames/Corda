@@ -137,6 +137,10 @@ pub struct Config {
     pub share_replay_minutes: u32,
     /// Clip and recording resolution in lines: 480, 720, 1080, 1440 or 2160.
     pub share_resolution: u32,
+    /// Main window fills the screen like a console menu.
+    pub console_fullscreen: bool,
+    /// Soft clicks when moving through the main window.
+    pub console_sounds: bool,
 }
 
 impl Default for Config {
@@ -188,6 +192,8 @@ impl Default for Config {
             share_replay: true,
             share_replay_minutes: 5,
             share_resolution: 1080,
+            console_fullscreen: false,
+            console_sounds: true,
         }
     }
 }
@@ -447,6 +453,8 @@ impl Config {
                 "share_replay" => boolean!(share_replay),
                 "share_replay_minutes" => number!(share_replay_minutes),
                 "share_resolution" => number!(share_resolution),
+                "console_fullscreen" => boolean!(console_fullscreen),
+                "console_sounds" => boolean!(console_sounds),
                 _ => {}
             }
         }
@@ -528,7 +536,9 @@ impl Config {
             share_folder,
             share_replay,
             share_replay_minutes,
-            share_resolution
+            share_resolution,
+            console_fullscreen,
+            console_sounds
         );
         if [
             &self.device_path,

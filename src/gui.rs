@@ -1983,22 +1983,10 @@ impl App {
         Ok(())
     }
     fn choose_capture_folder(&self) -> Result<(), String> {
-        let current = self.share_folder.text();
-        let mut dialog = nwg::FileDialog::default();
-        let mut builder = nwg::FileDialog::builder()
-            .title(crate::tr!(capture_folder_title))
-            .action(nwg::FileDialogAction::OpenDirectory);
-        if !current.trim().is_empty() && std::path::Path::new(current.trim()).is_dir() {
-            builder = builder.default_folder(current.trim());
+        if let Some(folder) = self.pick_folder(&self.share_folder.text())? {
+            self.share_folder.set_text(&folder);
+            self.refresh_save_button();
         }
-        builder.build(&mut dialog).map_err(|e| e.to_string())?;
-        // The folder picker runs a nested message loop; hold no RefCell borrows.
-        if !dialog.run(Some(&self.window)) {
-            return Ok(());
-        }
-        let folder = dialog.get_selected_item().map_err(|e| e.to_string())?;
-        self.share_folder.set_text(&folder.to_string_lossy());
-        self.refresh_save_button();
         Ok(())
     }
     fn choose_dependency_directory(
@@ -2497,10 +2485,96 @@ impl App {
             }
         }
     }
+    /// Shows the console-style main window, or the classic one without it.
+    fn show_main(&self) {
+        if crate::console_ui::exists() {
+            crate::console_ui::show();
+            unsafe {
+                SetTimer(theme::hwnd(&self.window.handle), 0x4f44, 500, None);
+            }
+        } else {
+            self.show_window();
+        }
+    }
+    fn apply_console_config(&self, c: Config) -> Result<(), String> {
+        c.validate()?;
+        c.save(&self.path)?;
+        *self.config.borrow_mut() = c.clone();
+        crate::share::configure(c.share_settings());
+        crate::replay::configure(c.replay_settings());
+        self.sync_form(&c);
+        self.refresh_save_button();
+        Ok(())
+    }
+    /// Keeps the classic form in step with changes made in the main window, so
+    /// saving there never undoes them.
+    fn sync_form(&self, c: &Config) {
+        self.reconnect.set_check_state(check(c.reconnect));
+        self.hide.set_check_state(check(c.hide_device));
+        self.multimedia_priority
+            .set_check_state(check(c.multimedia_priority));
+        self.haptics.set_check_state(check(c.haptics_enabled));
+        self.haptic_gain
+            .set_selection(Some((c.haptics_gain.clamp(10, 20) - 10) as usize));
+        self.audio.set_check_state(check(c.audio_enabled));
+        self.route
+            .set_selection(Some(c.audio_route.min(2) as usize));
+        self.speaker.set_text(&c.speaker_volume.to_string());
+        self.microphone.set_check_state(check(c.microphone_enabled));
+        self.mic_gain.set_pos(c.microphone_gain_db as usize);
+        if let Ok(controller) = self.controller.try_borrow() {
+            controller
+                .state
+                .monitor
+                .microphone_gain_db
+                .store(c.microphone_gain_db as u32, Ordering::Relaxed);
+        }
+        self.auto_start.set_check_state(check(c.auto_start));
+        self.close_action.set_selection(Some(match c.close_action {
+            CloseAction::Ask => 0,
+            CloseAction::Tray => 1,
+            CloseAction::Exit => 2,
+        }));
+        self.battery_threshold
+            .set_text(&c.battery_threshold.to_string());
+        self.check_updates.set_check_state(check(c.check_updates));
+        self.share_enabled.set_check_state(check(c.share_enabled));
+        self.share_touchpad
+            .set_check_state(check(c.share_touchpad_create));
+        self.share_replay.set_check_state(check(c.share_replay));
+        self.share_minutes.set_selection(
+            crate::replay_store::BUFFER_MINUTES
+                .iter()
+                .position(|m| *m == c.share_replay_minutes),
+        );
+        self.share_resolution.set_selection(
+            crate::replay_store::RESOLUTIONS
+                .iter()
+                .position(|l| *l == c.share_resolution),
+        );
+        self.share_folder.set_text(&c.share_folder);
+    }
+    fn pick_folder(&self, current: &str) -> Result<Option<String>, String> {
+        let mut dialog = nwg::FileDialog::default();
+        let mut builder = nwg::FileDialog::builder()
+            .title(crate::tr!(capture_folder_title))
+            .action(nwg::FileDialogAction::OpenDirectory);
+        if !current.trim().is_empty() && std::path::Path::new(current.trim()).is_dir() {
+            builder = builder.default_folder(current.trim());
+        }
+        builder.build(&mut dialog).map_err(|e| e.to_string())?;
+        // The folder picker runs a nested message loop; hold no RefCell borrows.
+        if !dialog.run(Some(&self.window)) {
+            return Ok(None);
+        }
+        let folder = dialog.get_selected_item().map_err(|e| e.to_string())?;
+        Ok(Some(folder.to_string_lossy().into_owned()))
+    }
     fn minimize_to_tray(&self) {
         if let Some(dialog) = self.audio_test_view.borrow().as_ref() {
             dialog.hide();
         }
+        crate::console_ui::hide();
         self.window.set_visible(false);
         unsafe {
             SetTimer(
@@ -2512,6 +2586,7 @@ impl App {
         }
     }
     fn request_exit(&self) {
+        crate::console_ui::hide();
         self.exiting.set(true);
         self.controller.borrow().stop();
         self.update();
@@ -2824,7 +2899,12 @@ impl App {
             if let nwg::EventData::OnWindowClose(v) = data {
                 v.close(false);
             }
-            self.confirm_close();
+            if crate::console_ui::exists() {
+                // With the main window present this one is "Advanced": just hide it.
+                self.window.set_visible(false);
+            } else {
+                self.confirm_close();
+            }
             return;
         }
         if event == E::OnContextMenu && handle == self.tray {
@@ -2834,7 +2914,7 @@ impl App {
             return;
         }
         if event == E::OnMousePress(nwg::MousePressEvent::MousePressLeftUp) && handle == self.tray {
-            self.show_window();
+            self.show_main();
             return;
         }
         if event == E::OnMenuItemSelected {
@@ -2843,7 +2923,7 @@ impl App {
             } else if handle == self.stop_menu {
                 self.controller.borrow().stop();
             } else if handle == self.show_menu {
-                self.show_window();
+                self.show_main();
             } else if handle == self.command_show_menu
                 || handle == self.command_lock_menu
                 || handle == self.command_reset_menu
@@ -3363,8 +3443,13 @@ fn run_inner(
     }
     app.update();
     app.layout();
+    if !smoke {
+        if let Err(e) = crate::console_ui::create(Box::new(ConsoleHost(Rc::downgrade(&app)))) {
+            app.error(e);
+        }
+    }
     if !background && !smoke {
-        app.show_window();
+        app.show_main();
     }
     if smoke && std::env::args().any(|a| a == "--smoke-responsiveness") {
         app.test_responsiveness()?;
@@ -3466,4 +3551,84 @@ fn run_inner(
     nwg::unbind_event_handler(&handler);
     drop(app);
     Ok(())
+}
+
+/// Lets the console-style main window drive the app.
+struct ConsoleHost(std::rc::Weak<App>);
+impl crate::console_ui::Host for ConsoleHost {
+    fn status(&self) -> Option<crate::console_ui::Status> {
+        let app = self.0.upgrade()?;
+        let state = app.controller.try_borrow().ok()?.state.clone();
+        let running = state.running.load(Ordering::Acquire);
+        Some(crate::console_ui::Status {
+            running,
+            stopping: state.stop.load(Ordering::Acquire) && running,
+            connected: state.connected.load(Ordering::Acquire),
+            phase: app.status.text(),
+            battery: app.battery.get().view,
+            frames_in: state.frames_in.load(Ordering::Relaxed),
+        })
+    }
+    fn config(&self) -> Option<Config> {
+        let app = self.0.upgrade()?;
+        let c = app.config.try_borrow().ok()?.clone();
+        Some(c)
+    }
+    fn apply(&self, config: Config) -> Result<(), String> {
+        let app = self.0.upgrade().ok_or("OpenDS is closing")?;
+        app.apply_console_config(config)
+    }
+    fn start_bridge(&self) {
+        if let Some(app) = self.0.upgrade() {
+            app.start_bridge();
+            app.update();
+        }
+    }
+    fn stop_bridge(&self) {
+        if let Some(app) = self.0.upgrade() {
+            if let Ok(controller) = app.controller.try_borrow() {
+                controller.stop();
+            }
+            app.update();
+        }
+    }
+    fn open_advanced(&self, page: u8) {
+        if let Some(app) = self.0.upgrade() {
+            app.page.set(page.min(6));
+            app.layout();
+            app.show_window();
+        }
+    }
+    fn close(&self) {
+        if let Some(app) = self.0.upgrade() {
+            app.confirm_close();
+        }
+    }
+    fn start_with_windows(&self) -> bool {
+        crate::startup::enabled().unwrap_or(false)
+    }
+    fn set_start_with_windows(&self, on: bool) -> Result<(), String> {
+        crate::startup::set_enabled(on)?;
+        if let Some(app) = self.0.upgrade() {
+            app.start_on_login.set_check_state(check(on));
+            app.saved_login.set(on);
+            app.refresh_save_button();
+        }
+        Ok(())
+    }
+    fn choose_folder(&self, current: &str) -> Option<String> {
+        let app = self.0.upgrade()?;
+        match app.pick_folder(current) {
+            Ok(folder) => folder,
+            Err(e) => {
+                app.error(e);
+                None
+            }
+        }
+    }
+    fn error(&self, message: String) {
+        if let Some(app) = self.0.upgrade() {
+            app.error(message);
+        }
+    }
 }
