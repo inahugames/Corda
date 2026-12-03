@@ -54,18 +54,20 @@ Coming from OpenDS? On first start Corda copies your settings, your HidHide reco
 
 <!-- SCREENSHOT: Capture bar over a game -->
 
-| On the controller | What happens |
-| --- | --- |
-| Press **Create** | Opens the capture bar |
-| Hold **Create** | Takes a screenshot |
-| ✕ / ○ in the bar | Choose / close |
+| On the controller | On the keyboard | What happens |
+| --- | --- | --- |
+| Press **Create** | **Alt+C** | Opens the capture bar |
+| Hold **Create** | | Takes a screenshot |
+| ✕ / ○ in the bar | Enter / Esc, arrows to move | Choose / close |
 
-Opening the bar also presses Options so the game pauses; unpause it yourself when you're done (this can be turned off on the Captures page). The bar offers your latest capture (opens it), **Recent gameplay**, **Screenshot** and **Start/stop recording**. Create is hidden from games while capture is on; the left half of the touchpad can stand in for it if a game uses it as its map button (Captures page).
+The keyboard shortcut works with any controller, or none, and can be changed or turned off on the Captures page. While the bar is open, the arrow keys, Enter and Esc go to the bar instead of the game, and you can click it with the mouse.
 
-- **Only the game is recorded.** Clips and screenshots capture the game's own window, so Discord, notifications or anything on your other monitor never end up in them. The game is whichever window was focused the last time you used the controller, so alt-tabbing away with the mouse doesn't change it. Turn on **Record the whole screen** on the Captures page to capture the full monitor instead.
+Opening the bar also presses Options so the game pauses (when a DualSense is bridged); unpause it yourself when you're done (this can be turned off on the Captures page). The bar offers your latest capture (opens it), **Recent gameplay**, **Screenshot** and **Start/stop recording**. Create is hidden from games while capture is on; the left half of the touchpad can stand in for it if a game uses it as its map button (Captures page).
+
+- **Only the game is recorded.** Clips and screenshots capture the game's own window, so Discord, notifications or anything on your other monitor never end up in them. The game is whichever window was focused the last time you used the controller, or without one, the last window that filled the screen, so alt-tabbing to Discord doesn't change it. Turn on **Record the whole screen** on the Captures page to capture the full monitor instead.
 - **Screenshots** are saved as PNG in `Pictures\Corda`.
 - **Clips and recordings** are saved as MP4 (H.264 video, AAC audio with the PC's sound; Corda's own menu and notification sounds are left out where Windows supports it) in `Videos\Corda`. Both folders can be changed.
-- **Recent gameplay** keeps 1, 5 (default), 15, 30 or 60 minutes. Up to 15 minutes stays in memory; 30 and 60 minutes are kept in a temporary file on disk.
+- **Recent gameplay** runs whenever Corda is open (turn on Start with Windows to have it from login), and keeps 1, 5 (default), 15, 30 or 60 minutes. Up to 15 minutes stays in memory; 30 and 60 minutes are kept in a temporary file on disk.
 - **Resolution** ranges from 480p to 4K (1080p by default) and never goes above your screen.
 - Video is encoded on your graphics card's hardware encoder through Windows Media Foundation, so it costs very little performance. A GPU with a hardware H.264 encoder is required.
 
@@ -125,7 +127,7 @@ Restart the bridge after editing the file. Every setting is also available in th
 
 **The magnifier or on-screen keyboard opens by itself.** Steam's guide chords are turning PS button combinations into shortcuts. In Steam: Settings › Controller › Advanced, clear "Enable controller guide chords".
 
-**Capture says recent gameplay is unavailable.** Check that it is turned on on the Captures page; it only runs while the bridge is on. Details of any encoder error are in the log.
+**Capture says recent gameplay is unavailable.** Check that it is turned on on the Captures page. It runs whenever Corda does, with or without a DualSense. Details of any encoder error are in the log.
 
 **Anything else.** The log is in `%LOCALAPPDATA%\Corda\logs\corda.log`.
 

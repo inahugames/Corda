@@ -132,6 +132,9 @@ pub struct Config {
     pub share_pause_game: bool,
     /// Record the whole monitor instead of only the game's window.
     pub share_whole_screen: bool,
+    /// Keyboard shortcut for the capture bar.
+    pub share_shortcut_enabled: bool,
+    pub share_shortcut: String,
     /// Capture folder; empty uses Pictures\Corda and Videos\Corda.
     pub share_folder: String,
     /// Keep the last minutes of gameplay for "Recent gameplay".
@@ -208,6 +211,8 @@ impl Default for Config {
             share_touchpad_create: false,
             share_pause_game: true,
             share_whole_screen: false,
+            share_shortcut_enabled: true,
+            share_shortcut: crate::share::DEFAULT_SHORTCUT.into(),
             share_folder: String::new(),
             share_replay: true,
             share_replay_minutes: 5,
@@ -285,6 +290,8 @@ impl Config {
             touchpad_create: self.share_touchpad_create,
             folder: self.share_folder.clone(),
             pause_game: self.share_pause_game,
+            shortcut_enabled: self.share_shortcut_enabled,
+            shortcut: self.share_shortcut.clone(),
         }
     }
 
@@ -512,6 +519,8 @@ impl Config {
                 "share_touchpad_create" => boolean!(share_touchpad_create),
                 "share_pause_game" => boolean!(share_pause_game),
                 "share_whole_screen" => boolean!(share_whole_screen),
+                "share_shortcut_enabled" => boolean!(share_shortcut_enabled),
+                "share_shortcut" => cfg.share_shortcut = value.to_owned(),
                 "share_folder" => cfg.share_folder = value.to_owned(),
                 "share_replay" => boolean!(share_replay),
                 "share_replay_minutes" => number!(share_replay_minutes),
@@ -608,6 +617,8 @@ impl Config {
             share_touchpad_create,
             share_pause_game,
             share_whole_screen,
+            share_shortcut_enabled,
+            share_shortcut,
             share_folder,
             share_replay,
             share_replay_minutes,

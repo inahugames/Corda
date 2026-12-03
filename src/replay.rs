@@ -1713,7 +1713,7 @@ pub fn take_ended_recording() -> Option<Result<PathBuf, String>> {
 
 pub fn start_recording(window: isize, folder: &str) -> Result<(), String> {
     if !ACTIVE.load(Ordering::Acquire) {
-        return Err("Start the bridge first.".into());
+        return Err("Recording is not available right now.".into());
     }
     let target = capture::target_for(window);
     let path = capture::output_path(&capture::video_root(folder), &target, "mp4");

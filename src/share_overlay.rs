@@ -7,7 +7,7 @@
 use crate::capture::{self, Frame};
 use crate::share::{Event, HUB, WM_SHARE};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     path::PathBuf,
     ptr::{null, null_mut},
     sync::{atomic::Ordering, Arc, Once},
@@ -18,7 +18,7 @@ use winapi::{
     shared::{
         dxgiformat::DXGI_FORMAT_B8G8R8A8_UNORM,
         minwindef::{LPARAM, LRESULT, UINT, WPARAM},
-        windef::{HBITMAP, HDC, HGDIOBJ, HWND, POINT, RECT, SIZE},
+        windef::{HBITMAP, HDC, HGDIOBJ, HHOOK, HWND, POINT, RECT, SIZE},
         winerror::SUCCEEDED,
     },
     um::{
@@ -404,6 +404,16 @@ impl Overlay {
         self.game = capture::game_or_foreground();
         self.place_on(self.game);
         self.open = true;
+        HUB.bar_open.store(true, Ordering::Release);
+        // While open, the bar takes the arrow keys, Enter and Esc from the
+        // game, and the mouse can click it.
+        install_keyboard_hook();
+        let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            self.hwnd,
+            GWL_EXSTYLE,
+            style & !(WS_EX_TRANSPARENT as isize),
+        );
         self.generation += 1;
         // 0 is the latest capture, 1.. the actions; start on "Take screenshot".
         self.selected = 2;
@@ -449,6 +459,9 @@ impl Overlay {
         self.open = false;
         self.menu = None;
         HUB.bar_open.store(false, Ordering::Release);
+        remove_keyboard_hook();
+        let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style | WS_EX_TRANSPARENT as isize);
         self.render();
     }
 
@@ -464,6 +477,57 @@ impl Overlay {
         });
         unsafe {
             SetTimer(self.hwnd, TOAST_TIMER, 250, None);
+        }
+    }
+
+    fn hit(&self, x: i32, y: i32) -> crate::share::BarHit {
+        let (w, h) = (
+            (self.monitor.right - self.monitor.left) as f32,
+            (self.monitor.bottom - self.monitor.top) as f32,
+        );
+        crate::share::bar_hit(
+            w,
+            h,
+            h / 1080.,
+            x as f32,
+            y as f32,
+            self.menu.as_ref().map(|(choices, _)| choices.len()),
+        )
+    }
+
+    /// The mouse moved over the open bar: select what it points at.
+    unsafe fn hover(&mut self, x: i32, y: i32) {
+        use crate::share::BarHit;
+        if !self.open {
+            return;
+        }
+        match (self.hit(x, y), self.menu.as_mut()) {
+            (BarHit::MenuRow(i), Some((_, index))) if *index != i => *index = i,
+            (BarHit::Tile(i), None) if self.selected != i => self.selected = i,
+            _ => return,
+        }
+        crate::sounds::click(0);
+        self.render();
+    }
+
+    unsafe fn click(&mut self, x: i32, y: i32) {
+        use crate::share::BarHit;
+        if !self.open {
+            return;
+        }
+        match self.hit(x, y) {
+            BarHit::MenuRow(i) => {
+                if let Some((_, index)) = self.menu.as_mut() {
+                    *index = i;
+                }
+                self.event(Event::Confirm);
+            }
+            BarHit::Tile(i) if self.menu.is_none() => {
+                self.selected = i;
+                self.activate();
+            }
+            BarHit::Outside => self.event(Event::Back),
+            _ => {}
         }
     }
 
@@ -1310,6 +1374,89 @@ unsafe fn draw_toast(
     surface.wrap.set(false);
 }
 
+const SHORTCUT_ID: i32 = 1;
+
+/// Registers the keyboard shortcut from the settings (or none).
+unsafe fn register_shortcut(hwnd: HWND) {
+    UnregisterHotKey(hwnd, SHORTCUT_ID);
+    crate::share::SHORTCUT_TAKEN.store(false, Ordering::Release);
+    let settings = crate::share::settings();
+    if !settings.shortcut_enabled {
+        return;
+    }
+    let Some(shortcut) = crate::share::Shortcut::parse(&settings.shortcut) else {
+        crate::logging::record(&format!(
+            "Share: \"{}\" is not a shortcut Corda can use",
+            settings.shortcut
+        ));
+        return;
+    };
+    let mut modifiers = MOD_NOREPEAT;
+    if shortcut.ctrl {
+        modifiers |= MOD_CONTROL;
+    }
+    if shortcut.alt {
+        modifiers |= MOD_ALT;
+    }
+    if shortcut.shift {
+        modifiers |= MOD_SHIFT;
+    }
+    if RegisterHotKey(hwnd, SHORTCUT_ID, modifiers as u32, shortcut.key) == 0 {
+        crate::share::SHORTCUT_TAKEN.store(true, Ordering::Release);
+        crate::logging::record(&format!(
+            "Share: {} is already used by another program",
+            shortcut.text()
+        ));
+    }
+}
+
+thread_local! {
+    static KEYBOARD_HOOK: Cell<HHOOK> = const { Cell::new(null_mut()) };
+}
+
+unsafe fn install_keyboard_hook() {
+    if KEYBOARD_HOOK.with(Cell::get).is_null() {
+        let hook = SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(keyboard_hook),
+            GetModuleHandleW(null()),
+            0,
+        );
+        KEYBOARD_HOOK.with(|h| h.set(hook));
+    }
+}
+
+unsafe fn remove_keyboard_hook() {
+    let hook = KEYBOARD_HOOK.with(|h| h.replace(null_mut()));
+    if !hook.is_null() {
+        UnhookWindowsHookEx(hook);
+    }
+}
+
+/// While the bar is open: arrows, Enter/Space and Esc/Backspace move through
+/// it and never reach the game. Every other key passes through.
+unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        let key = &*(lparam as *const KBDLLHOOKSTRUCT);
+        let event = match key.vkCode as i32 {
+            VK_LEFT => Some(Event::Left),
+            VK_RIGHT => Some(Event::Right),
+            VK_UP => Some(Event::Up),
+            VK_DOWN => Some(Event::Down),
+            VK_RETURN | VK_SPACE => Some(Event::Confirm),
+            VK_ESCAPE | VK_BACK => Some(Event::Back),
+            _ => None,
+        };
+        if let Some(event) = event {
+            if wparam as u32 == WM_KEYDOWN || wparam as u32 == WM_SYSKEYDOWN {
+                crate::share::post(event);
+            }
+            return 1;
+        }
+    }
+    CallNextHookEx(null_mut(), code, wparam, lparam)
+}
+
 /// Runs `f` on the overlay unless it is already in use further up the stack.
 fn with_overlay(f: impl FnOnce(&mut Overlay)) -> bool {
     OVERLAY.with(|o| match o.try_borrow_mut() {
@@ -1351,6 +1498,41 @@ unsafe extern "system" fn window_proc(
                     PostMessageW(hwnd, message, wparam, Box::into_raw(outcome) as LPARAM);
                 }
             }
+            0
+        }
+        WM_HOTKEY if wparam == SHORTCUT_ID as usize => {
+            // The shortcut toggles the bar, like a short press of Create.
+            if HUB.bar_open.load(Ordering::Acquire) {
+                with_overlay(|o| o.event(Event::CloseBar));
+            } else {
+                HUB.bar_open.store(true, Ordering::Release);
+                HUB.pause_request.store(true, Ordering::Release);
+                with_overlay(|o| o.event(Event::OpenBar));
+            }
+            0
+        }
+        m if m == crate::share::WM_SHORTCUT => {
+            if wparam != 0 {
+                UnregisterHotKey(hwnd, SHORTCUT_ID);
+            } else {
+                register_shortcut(hwnd);
+            }
+            0
+        }
+        WM_MOUSEMOVE => {
+            let (x, y) = (
+                (lparam & 0xFFFF) as i16 as i32,
+                ((lparam >> 16) & 0xFFFF) as i16 as i32,
+            );
+            with_overlay(|o| o.hover(x, y));
+            0
+        }
+        WM_LBUTTONUP => {
+            let (x, y) = (
+                (lparam & 0xFFFF) as i16 as i32,
+                ((lparam >> 16) & 0xFFFF) as i16 as i32,
+            );
+            with_overlay(|o| o.click(x, y));
             0
         }
         WM_TIMER if wparam == RECORDING_TIMER => {
@@ -1420,6 +1602,7 @@ unsafe fn run() {
         })
     });
     HUB.window.store(hwnd as isize, Ordering::Release);
+    register_shortcut(hwnd);
     let mut msg: MSG = std::mem::zeroed();
     while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
         TranslateMessage(&msg);

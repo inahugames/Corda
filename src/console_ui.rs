@@ -588,6 +588,8 @@ enum Id {
     Touchpad,
     PauseGame,
     WholeScreen,
+    ShortcutOn,
+    Shortcut,
     Replay,
     Resolution,
     Folder,
@@ -948,7 +950,7 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
     }
 }
 
-fn capture_rows(c: &Config) -> Vec<Row> {
+fn capture_rows(c: &Config, listening: bool) -> Vec<Row> {
     let replay = if c.share_replay {
         c.share_replay_minutes
     } else {
@@ -979,10 +981,34 @@ fn capture_rows(c: &Config) -> Vec<Row> {
             "Off: only the game, never other windows or monitors",
             c.share_whole_screen,
         ),
+        toggle(
+            Id::ShortcutOn,
+            "Keyboard shortcut",
+            "Opens the capture bar, also without a DualSense",
+            c.share_shortcut_enabled,
+        ),
+        Row {
+            id: Id::Shortcut,
+            title: "Shortcut",
+            detail: if listening {
+                "Press the new combination with Ctrl or Alt · Esc cancels".into()
+            } else if c.share_shortcut_enabled
+                && crate::share::SHORTCUT_TAKEN.load(std::sync::atomic::Ordering::Acquire)
+            {
+                "Another program already uses it · press to choose another".into()
+            } else {
+                "Arrows, Enter and Esc move through the bar".into()
+            },
+            value: Value::Action(if listening {
+                "Press keys…".into()
+            } else {
+                c.share_shortcut.clone()
+            }),
+        },
         choice(
             Id::Replay,
             "Recent gameplay",
-            "Keep the last minutes while bridging",
+            "Keep the last minutes while Corda runs",
             REPLAY
                 .iter()
                 .map(|m| match m {
@@ -1033,6 +1059,8 @@ enum Effect {
     ChooseFolder,
     ChooseSound(crate::sounds::Sound),
     Advanced(u8),
+    /// Wait for a new keyboard shortcut.
+    Listen,
     None,
 }
 
@@ -1121,6 +1149,8 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
             n.share_resolution = r[clamp(r.len(), i)];
         }
         Id::Folder => return Effect::ChooseFolder,
+        Id::ShortcutOn => n.share_shortcut_enabled = !n.share_shortcut_enabled,
+        Id::Shortcut => return Effect::Listen,
         Id::StartWithWindows => return Effect::Login(!login),
         Id::AutoStart => n.auto_start = !n.auto_start,
         Id::AutoBridge => n.auto_bridge = !n.auto_bridge,
@@ -1348,6 +1378,8 @@ struct Ui {
     status: Status,
     config: Option<Config>,
     login: bool,
+    /// Waiting for a new keyboard shortcut to be pressed.
+    listening: bool,
     connected_since: Option<Instant>,
     rate: (u64, Instant, f32),
     captures: Vec<Capture>,
@@ -1396,7 +1428,7 @@ impl Ui {
         match self.screen {
             Screen::Controller => controller_rows(self.section, &c),
             Screen::Settings => settings_rows(self.section, &c, self.login),
-            Screen::Captures => capture_rows(&c),
+            Screen::Captures => capture_rows(&c, self.listening),
             Screen::Home => Vec::new(),
         }
     }
@@ -1473,7 +1505,45 @@ impl Ui {
             Effect::ChooseFolder => out.push(Command::ChooseFolder),
             Effect::ChooseSound(sound) => out.push(Command::ChooseSound(sound)),
             Effect::Advanced(page) => out.push(Command::Advanced(page)),
+            Effect::Listen => {
+                // Let go of the current shortcut so it can be pressed here too.
+                self.listening = true;
+                crate::share::suspend_shortcut(true);
+                self.sound(1);
+            }
             Effect::None => {}
+        }
+    }
+
+    /// A key press while waiting for a new shortcut.
+    fn shortcut_key(
+        &mut self,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        key: u32,
+        out: &mut Vec<Command>,
+    ) {
+        if key == VK_ESCAPE as u32 {
+            self.stop_listening();
+            return;
+        }
+        let Some(shortcut) = crate::share::Shortcut::from_press(ctrl, alt, shift, key) else {
+            return; // a modifier alone, or a key that can't be used
+        };
+        self.stop_listening();
+        let mut c = self.cfg();
+        c.share_shortcut = shortcut.text();
+        c.share_shortcut_enabled = true;
+        self.config = Some(c.clone());
+        out.push(Command::Apply(c));
+        self.sound(1);
+    }
+
+    fn stop_listening(&mut self) {
+        if self.listening {
+            self.listening = false;
+            crate::share::suspend_shortcut(false);
         }
     }
 
@@ -1521,6 +1591,11 @@ impl Ui {
     fn nav(&mut self, event: Event, out: &mut Vec<Command>) {
         self.sounded.set(false);
         self.reveal.set(true);
+        if self.listening {
+            // The controller (or anything else) cancels choosing a shortcut.
+            self.stop_listening();
+            return;
+        }
         let before = (
             self.screen,
             self.home,
@@ -2682,7 +2757,7 @@ impl Ui {
             format!("Buffer uses about {human} of memory · kept in RAM, nothing written to disk")
         } else {
             format!(
-                "Buffer uses about {human} of disk space · rewritten continuously while bridging"
+                "Buffer uses about {human} of disk space · rewritten continuously while Corda runs"
             )
         };
         g.fill(rect(96., 700., 316., 706.), 3., rgba(1., 1., 1., 0.12));
@@ -2912,6 +2987,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LP
             with_ui(|u| u.thumbs_arrived(*thumbs));
             Some(0)
         }
+        WM_KEYDOWN | WM_SYSKEYDOWN if with_ui(|u| u.listening) == Some(true) => {
+            let held = |vk: i32| GetKeyState(vk) < 0;
+            let (ctrl, alt, shift) = (held(VK_CONTROL), held(VK_MENU), held(VK_SHIFT));
+            with_ui(|u| u.shortcut_key(ctrl, alt, shift, wparam as u32, &mut commands));
+            Some(0)
+        }
         WM_KEYDOWN => {
             let event = match wparam as i32 {
                 VK_LEFT => Some(Event::Left),
@@ -3083,6 +3164,7 @@ pub fn create(host: Box<dyn Host>) -> Result<(), String> {
             status: Status::default(),
             config,
             login,
+            listening: false,
             connected_since: None,
             rate: (0, Instant::now(), 0.),
             captures: Vec::new(),

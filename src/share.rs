@@ -61,6 +61,9 @@ pub struct Settings {
     pub folder: String,
     /// Press Options (pause) in the game when the capture bar opens.
     pub pause_game: bool,
+    /// Keyboard shortcut that opens the capture bar, e.g. "Alt+C".
+    pub shortcut_enabled: bool,
+    pub shortcut: String,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -69,7 +72,110 @@ impl Default for Settings {
             touchpad_create: false,
             folder: String::new(),
             pause_game: true,
+            shortcut_enabled: true,
+            shortcut: DEFAULT_SHORTCUT.into(),
         }
+    }
+}
+
+pub const DEFAULT_SHORTCUT: &str = "Alt+C";
+
+/// A keyboard shortcut: modifiers plus one key (a Windows virtual-key code).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcut {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub key: u32,
+}
+
+const NAMED_KEYS: &[(&str, u32)] = &[
+    ("Space", 0x20),
+    ("PageUp", 0x21),
+    ("PageDown", 0x22),
+    ("End", 0x23),
+    ("Home", 0x24),
+    ("Insert", 0x2D),
+    ("Delete", 0x2E),
+    ("Pause", 0x13),
+];
+
+impl Shortcut {
+    /// Reads "Ctrl+Shift+F9" style text. Needs Ctrl or Alt, so ordinary
+    /// typing never triggers it.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut shortcut = Self {
+            ctrl: false,
+            alt: false,
+            shift: false,
+            key: 0,
+        };
+        for part in text.split('+').map(str::trim) {
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => shortcut.ctrl = true,
+                "alt" => shortcut.alt = true,
+                "shift" => shortcut.shift = true,
+                _ if shortcut.key != 0 => return None,
+                _ => shortcut.key = key_code(part)?,
+            }
+        }
+        (shortcut.key != 0 && (shortcut.ctrl || shortcut.alt)).then_some(shortcut)
+    }
+
+    /// From a key press: `None` for modifier keys alone or keys without a name.
+    pub fn from_press(ctrl: bool, alt: bool, shift: bool, key: u32) -> Option<Self> {
+        key_name(key)?;
+        (ctrl || alt).then_some(Self {
+            ctrl,
+            alt,
+            shift,
+            key,
+        })
+    }
+
+    pub fn text(&self) -> String {
+        let mut parts = Vec::new();
+        if self.ctrl {
+            parts.push("Ctrl".to_string());
+        }
+        if self.alt {
+            parts.push("Alt".to_string());
+        }
+        if self.shift {
+            parts.push("Shift".to_string());
+        }
+        parts.push(key_name(self.key).unwrap_or_default());
+        parts.join("+")
+    }
+}
+
+fn key_code(name: &str) -> Option<u32> {
+    let upper = name.to_ascii_uppercase();
+    let mut chars = upper.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        if c.is_ascii_alphanumeric() {
+            return Some(c as u32);
+        }
+    }
+    if let Some(n) = upper.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()) {
+        if (1..=24).contains(&n) {
+            return Some(0x6F + n);
+        }
+    }
+    NAMED_KEYS
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, code)| *code)
+}
+
+fn key_name(key: u32) -> Option<String> {
+    match key {
+        0x30..=0x39 | 0x41..=0x5A => char::from_u32(key).map(String::from),
+        0x70..=0x87 => Some(format!("F{}", key - 0x6F)),
+        _ => NAMED_KEYS
+            .iter()
+            .find(|(_, code)| *code == key)
+            .map(|(n, _)| n.to_string()),
     }
 }
 
@@ -81,17 +187,23 @@ pub struct Hub {
     pub ui_window: AtomicIsize,
     /// True from the moment the bridge asks for the bar until the overlay hides it.
     pub bar_open: AtomicBool,
+    /// The bar was opened from the keyboard: pause the game through the
+    /// controller, if one is bridged.
+    pub pause_request: AtomicBool,
     pub settings: Mutex<Settings>,
 }
 pub static HUB: Hub = Hub {
     window: AtomicIsize::new(0),
     ui_window: AtomicIsize::new(0),
     bar_open: AtomicBool::new(false),
+    pause_request: AtomicBool::new(false),
     settings: Mutex::new(Settings {
         enabled: true,
         touchpad_create: false,
         folder: String::new(),
         pause_game: true,
+        shortcut_enabled: false,
+        shortcut: String::new(),
     }),
 };
 /// Registered window message carrying [`Event`] in `WPARAM`.
@@ -103,7 +215,75 @@ pub fn configure(settings: Settings) {
     if let Ok(mut s) = HUB.settings.lock() {
         *s = settings;
     }
+    suspend_shortcut(false);
 }
+
+/// What the mouse is over in the open capture bar (layout as drawn by the
+/// overlay, in monitor pixels, `s` = monitor height / 1080).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarHit {
+    /// 0 = latest capture, 1.. = the actions.
+    Tile(usize),
+    MenuRow(usize),
+    /// Somewhere on the bar or menu with nothing to click.
+    Panel,
+    /// Above the bar: clicking closes it.
+    Outside,
+}
+
+pub fn bar_hit(w: f32, h: f32, s: f32, x: f32, y: f32, menu_rows: Option<usize>) -> BarHit {
+    let inside = |l: f32, t: f32, r: f32, b: f32| x >= l && x < r && y >= t && y < b;
+    let bar_h = 200. * s;
+    let top = h - bar_h;
+    if let Some(rows) = menu_rows {
+        let (row, width, title_h) = (54. * s, 400. * s, 50. * s);
+        let height = title_h + row * rows as f32 + 12. * s;
+        let cx = w / 2. - 150. * s;
+        let bottom = top - 18. * s;
+        let (left, panel_top) = (cx - width / 2., bottom - height);
+        for i in 0..rows {
+            let t = panel_top + title_h + row * i as f32;
+            if inside(left, t, left + width, t + row) {
+                return BarHit::MenuRow(i);
+            }
+        }
+        if inside(left, panel_top, left + width, bottom) {
+            return BarHit::Panel;
+        }
+    }
+    if y < top {
+        return BarHit::Outside;
+    }
+    let thumb_h = 128. * s;
+    let (tl, tt) = (56. * s, top + (bar_h - thumb_h) / 2.);
+    if inside(tl, tt, tl + thumb_h * 16. / 9., tt + thumb_h) {
+        return BarHit::Tile(0);
+    }
+    let cy = top + 84. * s;
+    for i in 0..3 {
+        let cx = w / 2. + (i as f32 - 1.) * 150. * s;
+        if inside(cx - 70. * s, cy - 60. * s, cx + 70. * s, cy + 95. * s) {
+            return BarHit::Tile(i + 1);
+        }
+    }
+    BarHit::Panel
+}
+
+/// Asks the overlay to (re)register the shortcut, or to let go of it while
+/// a new one is being chosen in Settings.
+pub const WM_SHORTCUT: u32 = 0x8000 + 0x5A4;
+pub fn suspend_shortcut(suspend: bool) {
+    let hwnd = HUB.window.load(Ordering::Acquire);
+    if hwnd != 0 {
+        #[cfg(windows)]
+        unsafe {
+            winapi::um::winuser::PostMessageW(hwnd as _, WM_SHORTCUT, suspend as usize, 0);
+        }
+    }
+}
+
+/// Whether registering the shortcut failed (another program has it).
+pub static SHORTCUT_TAKEN: AtomicBool = AtomicBool::new(false);
 pub fn settings() -> Settings {
     HUB.settings.lock().map(|s| s.clone()).unwrap_or_default()
 }
@@ -362,6 +542,9 @@ pub fn filter(state: &mut ShareFilter, usb: &mut [u8; 64], now: Duration) {
     } else {
         state.ui_active = false;
     }
+    if HUB.pause_request.swap(false, Ordering::AcqRel) && settings.pause_game {
+        state.pause_until = Some(now + PAUSE_PRESS);
+    }
     let events: Vec<Event> = state.apply(usb, now, &settings, bar_open).to_vec();
     for event in events {
         if event == Event::OpenBar {
@@ -410,6 +593,51 @@ mod tests {
         assert_eq!(usb[9] & buttons::CREATE, 0);
         let mut usb = neutral_usb_report();
         assert_eq!(run(&mut f, &mut usb, 200, false), vec![Event::OpenBar]);
+    }
+
+    #[test]
+    fn bar_clicks_find_tiles_and_menu_rows() {
+        let (w, h, s) = (1920., 1080., 1.);
+        assert_eq!(bar_hit(w, h, s, 960., 964., None), BarHit::Tile(2));
+        assert_eq!(bar_hit(w, h, s, 810., 964., None), BarHit::Tile(1));
+        assert_eq!(bar_hit(w, h, s, 1110., 964., None), BarHit::Tile(3));
+        assert_eq!(bar_hit(w, h, s, 100., 980., None), BarHit::Tile(0));
+        assert_eq!(bar_hit(w, h, s, 1700., 980., None), BarHit::Panel);
+        assert_eq!(bar_hit(w, h, s, 960., 400., None), BarHit::Outside);
+        // Three clip lengths: panel bottom at 862, rows of 54 above it.
+        let menu = Some(3);
+        assert_eq!(
+            bar_hit(w, h, s, 810., 862. - 12. - 54. * 3. + 10., menu),
+            BarHit::MenuRow(0)
+        );
+        assert_eq!(bar_hit(w, h, s, 810., 862. - 6., menu), BarHit::Panel);
+        assert_eq!(
+            bar_hit(w, h, s, 810., 862. - 12. - 10., menu),
+            BarHit::MenuRow(2)
+        );
+    }
+
+    #[test]
+    fn shortcuts_parse_and_print() {
+        let s = Shortcut::parse("Alt+C").unwrap();
+        assert_eq!((s.ctrl, s.alt, s.shift, s.key), (false, true, false, 0x43));
+        assert_eq!(s.text(), "Alt+C");
+        assert_eq!(
+            Shortcut::parse("ctrl + shift + f9").unwrap().text(),
+            "Ctrl+Shift+F9"
+        );
+        assert_eq!(Shortcut::parse("Ctrl+PageUp").unwrap().key, 0x21);
+        assert!(Shortcut::parse("C").is_none()); // needs Ctrl or Alt
+        assert!(Shortcut::parse("Shift+C").is_none());
+        assert!(Shortcut::parse("Alt+C+D").is_none());
+        assert!(Shortcut::parse("Alt+Tab").is_none());
+        assert!(Shortcut::from_press(false, true, false, 0x12).is_none()); // Alt alone
+        assert_eq!(
+            Shortcut::from_press(true, false, false, 0x31)
+                .unwrap()
+                .text(),
+            "Ctrl+1"
+        );
     }
 
     #[test]
