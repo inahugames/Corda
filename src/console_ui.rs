@@ -1864,7 +1864,7 @@ impl Ui {
     unsafe fn top_bar(&self, g: &mut Gfx, hits: &mut Vec<(D2D1_RECT_F, Hit)>) {
         if self.screen == Screen::Home {
             g.text(
-                "OPENDS",
+                "CORDA",
                 rect(48., 28., 400., 56.),
                 17.,
                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
