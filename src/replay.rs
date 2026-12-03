@@ -1812,3 +1812,52 @@ mod loopback_probe {
         eprintln!("done");
     } }
 }
+
+#[cfg(test)]
+mod loopback_probe2 {
+    use super::*;
+    unsafe fn run(step: u32) {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        eprintln!("p: start");
+        let params = AUDIOCLIENT_ACTIVATION_PARAMS {
+            ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+            Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+                ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                    TargetProcessId: std::process::id(),
+                    ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+                },
+            },
+        };
+        let mut prop = PROPVARIANT::default();
+        {
+            let inner = &mut *prop.Anonymous.Anonymous;
+            inner.vt = VT_BLOB;
+            inner.Anonymous.blob = BLOB {
+                cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+                pBlobData: &params as *const _ as *mut u8,
+            };
+        }
+        eprintln!("p: prop size={} params size={}", std::mem::size_of::<PROPVARIANT>(), std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handler: IActivateAudioInterfaceCompletionHandler = Activated(tx).into();
+        eprintln!("p: handler");
+        let op = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some(&prop as *const PROPVARIANT), &handler);
+        eprintln!("p: called {:?}", op.as_ref().err());
+        let r = rx.recv_timeout(Duration::from_secs(5));
+        eprintln!("p: completed {:?}", r.is_ok());
+        if step >= 2 {
+            if let Ok(op) = op.as_ref() {
+                let mut hr = windows::core::HRESULT(0);
+                let mut unk: Option<windows::core::IUnknown> = None;
+                let g = op.GetActivateResult(&mut hr, &mut unk);
+                eprintln!("p: result {:?} {:?} {}", g, hr, unk.is_some());
+                if step >= 3 { drop(unk); eprintln!("p: dropped unk"); } else { std::mem::forget(unk); }
+            }
+        }
+        if step >= 3 { drop(op); drop(handler); eprintln!("p: dropped all"); } else { std::mem::forget(op); std::mem::forget(handler); }
+        eprintln!("p: end");
+    }
+    #[test] #[ignore] fn p1() { unsafe { run(1) } }
+    #[test] #[ignore] fn p2() { unsafe { run(2) } }
+    #[test] #[ignore] fn p3() { unsafe { run(3) } }
+}

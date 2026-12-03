@@ -18,7 +18,7 @@ jobs:
       - name: probes
         shell: pwsh
         run: |
-          foreach ($t in 'a_activate','b_init_plain','c_init_event','d_service') {
+          foreach ($t in 'loopback_probe2::p1','loopback_probe2::p2','loopback_probe2::p3') {
             Write-Host "===== $t"
-            cargo test --locked --bin corda -- --ignored --exact --nocapture "replay::loopback_probe::$t" 2>&1 | Select-String -Pattern 'activate|initialize|dropped|event|service|start|packet|stop|done|exit code|test result' | ForEach-Object { Write-Host $_ }
+            cargo test --locked --bin corda -- --ignored --exact --nocapture "replay::$t" 2>&1 | Select-String -Pattern 'p: |exit code|test result|panicked' | ForEach-Object { Write-Host $_ }
           }
