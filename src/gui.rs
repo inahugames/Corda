@@ -160,6 +160,7 @@ struct App {
     installation: RefCell<Option<crate::dependencies::Installation>>,
     monitor_view: RefCell<Option<crate::monitor_view::MonitorView>>,
     audio_test_view: RefCell<Option<crate::audio_test_view::Dialog>>,
+    autobridge: RefCell<crate::autobridge::Gate>,
 }
 impl Deref for App {
     type Target = Controls;
@@ -267,6 +268,7 @@ impl App {
             installation: RefCell::new(None),
             monitor_view: RefCell::new(None),
             audio_test_view: RefCell::new(None),
+            autobridge: RefCell::new(Default::default()),
         };
         let resources = nwg::EmbedResource::load(None).map_err(|e| e.to_string())?;
         a.ui.icon = nwg::Icon::from_embed(&resources, Some(1), None).map_err(|e| e.to_string())?;
@@ -2313,6 +2315,19 @@ impl App {
         drop(c);
         let running = s.running.load(Ordering::Acquire);
         let stopping = s.stop.load(Ordering::Acquire) && running;
+        // Start by itself when a DualSense connects over Bluetooth.
+        if !self.smoke && !self.exiting.get() && self.installation.borrow().is_none() {
+            let enabled = self.config.borrow().auto_bridge;
+            let start = self.autobridge.borrow_mut().should_start(
+                enabled,
+                crate::autobridge::controller_present(),
+                running,
+            );
+            if start {
+                self.start_bridge();
+                return;
+            }
+        }
         if self.exiting.get() {
             unsafe {
                 SetTimer(theme::hwnd(&self.window.handle), 0x4f44, 500, None);
@@ -3444,6 +3459,7 @@ fn run_inner(
     app.update();
     app.layout();
     if !smoke {
+        crate::autobridge::start();
         if let Err(e) = crate::console_ui::create(Box::new(ConsoleHost(Rc::downgrade(&app)))) {
             app.error(e);
         }

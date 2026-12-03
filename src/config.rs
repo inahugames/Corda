@@ -141,6 +141,8 @@ pub struct Config {
     pub console_fullscreen: bool,
     /// Soft clicks when moving through the main window.
     pub console_sounds: bool,
+    /// Start the bridge by itself when a DualSense connects over Bluetooth.
+    pub auto_bridge: bool,
 }
 
 impl Default for Config {
@@ -194,6 +196,7 @@ impl Default for Config {
             share_resolution: 1080,
             console_fullscreen: false,
             console_sounds: true,
+            auto_bridge: true,
         }
     }
 }
@@ -455,6 +458,7 @@ impl Config {
                 "share_resolution" => number!(share_resolution),
                 "console_fullscreen" => boolean!(console_fullscreen),
                 "console_sounds" => boolean!(console_sounds),
+                "auto_bridge" => boolean!(auto_bridge),
                 _ => {}
             }
         }
@@ -538,7 +542,8 @@ impl Config {
             share_replay_minutes,
             share_resolution,
             console_fullscreen,
-            console_sounds
+            console_sounds,
+            auto_bridge
         );
         if [
             &self.device_path,

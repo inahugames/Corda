@@ -63,6 +63,8 @@ const ITEMS: [(Action, &str); 3] = [
 enum Outcome {
     /// The frame taken when the bar opened. `u64` is the bar's open counter.
     Frame(u64, Result<Arc<Frame>, String>),
+    /// The newest saved capture, with its thumbnail, for the bar's first tile.
+    Latest(u64, Option<Latest>),
     Saved(Result<PathBuf, String>),
     Clip(Result<PathBuf, String>),
     Recorded(Result<PathBuf, String>),
@@ -328,6 +330,13 @@ impl Surface {
     }
 }
 
+struct Latest {
+    path: PathBuf,
+    video: bool,
+    game: String,
+    thumbnail: Option<Arc<Frame>>,
+}
+
 struct Toast {
     icon: Action,
     title: String,
@@ -350,6 +359,8 @@ struct Overlay {
     toast: Option<Toast>,
     /// "Recent gameplay" list: the choices in seconds and the highlighted one.
     menu: Option<(Vec<u32>, usize)>,
+    /// The newest capture, shown first in the bar (selection 0).
+    latest: Option<Latest>,
 }
 
 thread_local! {
@@ -393,11 +404,38 @@ impl Overlay {
         self.place_on(self.game);
         self.open = true;
         self.generation += 1;
-        self.selected = 1;
+        // 0 is the latest capture, 1.. the actions; start on "Take screenshot".
+        self.selected = 2;
         self.menu = None;
         self.frame = None;
+        self.latest = None;
         self.save_when_ready = false;
         let (hwnd, game, generation) = (self.hwnd as isize, self.game, self.generation);
+        std::thread::spawn(move || {
+            let folder = crate::share::settings().folder;
+            let latest = crate::console_ui::latest_captures(&folder)
+                .into_iter()
+                .next()
+                .map(|c| {
+                    let thumbnail = crate::console_ui::load_thumbnails(vec![c.clone()])
+                        .into_iter()
+                        .next()
+                        .map(|t| {
+                            Arc::new(Frame {
+                                width: t.width,
+                                height: t.height,
+                                bgra: t.bgra,
+                            })
+                        });
+                    Latest {
+                        path: c.path,
+                        video: c.video,
+                        game: c.game,
+                        thumbnail,
+                    }
+                });
+            post_outcome(hwnd, Outcome::Latest(generation, latest));
+        });
         // Grab the moment the button was pressed, like the console does.
         std::thread::spawn(move || {
             let result = capture::grab(game).map(Arc::new);
@@ -429,7 +467,15 @@ impl Overlay {
     }
 
     unsafe fn activate(&mut self) {
-        match ITEMS[self.selected].0 {
+        if self.selected == 0 {
+            // Open the newest capture, like the console's capture card.
+            if let Some(latest) = &self.latest {
+                crate::console_ui::open(&latest.path.to_string_lossy());
+            }
+            self.close();
+            return;
+        }
+        match ITEMS[self.selected - 1].0 {
             Action::Screenshot => {
                 match self.frame.clone() {
                     Some(Ok(frame)) => save_frame(self.hwnd as isize, self.game, frame),
@@ -542,7 +588,7 @@ impl Overlay {
                 self.render();
             }
             Event::Right if self.open => {
-                self.selected = (self.selected + 1).min(ITEMS.len() - 1);
+                self.selected = (self.selected + 1).min(ITEMS.len());
                 self.render();
             }
             Event::Confirm if self.open => self.activate(),
@@ -564,6 +610,11 @@ impl Overlay {
                 self.render();
             }
             Outcome::Frame(..) => {}
+            Outcome::Latest(generation, latest) if generation == self.generation => {
+                self.latest = latest;
+                self.render();
+            }
+            Outcome::Latest(..) => {}
             Outcome::Saved(Ok(path)) => {
                 let name = path
                     .file_name()
@@ -679,10 +730,12 @@ impl Overlay {
                 }
             }
         }
-        let frame = match &self.frame {
-            Some(Ok(f)) if self.open => Some(f.clone()),
-            _ => None,
-        };
+        let frame = self
+            .latest
+            .as_ref()
+            .filter(|_| self.open)
+            .and_then(|l| l.thumbnail.clone());
+        let latest = self.latest.as_ref().map(|l| (l.video, l.game.clone()));
         let (open, selected, generation) = (self.open, self.selected, self.generation);
         let menu = self.menu.clone();
         let Some(surface) = self.surface.as_mut() else {
@@ -702,7 +755,16 @@ impl Overlay {
         };
         target.SetTransform(&shift);
         if open {
-            draw_bar(surface, wf, hf, s, selected, thumbnail, frame.as_deref());
+            draw_bar(
+                surface,
+                wf,
+                hf,
+                s,
+                selected,
+                thumbnail,
+                frame.as_deref(),
+                latest.as_ref().map(|(v, g)| (*v, g.as_str())),
+            );
             if let Some((choices, index)) = &menu {
                 draw_menu(surface, wf, hf, s, choices, *index);
             }
@@ -810,6 +872,7 @@ unsafe fn draw_recording(surface: &Surface, w: f32, s: f32, elapsed: Duration) {
 
 /// The bar along the bottom of the screen: preview on the left, the three
 /// capture actions in the middle, controls hint on the right.
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_bar(
     surface: &Surface,
     w: f32,
@@ -818,6 +881,7 @@ unsafe fn draw_bar(
     selected: usize,
     thumbnail: Option<*mut ID2D1Bitmap>,
     frame: Option<&Frame>,
+    latest: Option<(bool, &str)>,
 ) {
     let target = surface.target.get();
     let bar_h = 200. * s;
@@ -836,7 +900,7 @@ unsafe fn draw_bar(
         surface.brush(rgba(0.035, 0.04, 0.07, 0.94)),
     );
 
-    // Preview of the moment Create was pressed.
+    // The newest capture; selecting it opens it.
     let thumb_h = 128. * s;
     let thumb_w = thumb_h * 16. / 9.;
     let thumb = rect(
@@ -869,12 +933,75 @@ unsafe fn draw_bar(
             target.FillRectangle(&thumb, surface.brush(rgba(1., 1., 1., 0.06)));
         }
     }
-    target.DrawRectangle(
-        &thumb,
-        surface.brush(rgba(1., 1., 1., 0.18)),
-        1. * s,
-        null_mut(),
-    );
+    if latest.is_none() {
+        draw_icon(
+            surface,
+            Action::Screenshot,
+            (thumb.left + thumb.right) / 2.,
+            (thumb.top + thumb.bottom) / 2.,
+            s,
+            0.45,
+        );
+    }
+    if let Some((true, _)) = latest {
+        let badge = rect(
+            thumb.left + 8. * s,
+            thumb.bottom - 30. * s,
+            thumb.left + 66. * s,
+            thumb.bottom - 8. * s,
+        );
+        target.FillRectangle(&badge, surface.brush(rgba(0., 0., 0., 0.65)));
+        surface.text(
+            "Video",
+            badge,
+            13. * s,
+            false,
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+            rgba(1., 1., 1., 0.95),
+        );
+    }
+    if selected == 0 {
+        let ring = D2D1_ROUNDED_RECT {
+            rect: rect(
+                thumb.left - 5. * s,
+                thumb.top - 5. * s,
+                thumb.right + 5. * s,
+                thumb.bottom + 5. * s,
+            ),
+            radiusX: 6. * s,
+            radiusY: 6. * s,
+        };
+        target.DrawRoundedRectangle(
+            &ring,
+            surface.brush(rgba(1., 1., 1., 1.)),
+            4. * s,
+            null_mut(),
+        );
+        let label = match latest {
+            Some((_, game)) => format!("Open latest capture · {game}"),
+            None => "No captures yet".to_string(),
+        };
+        surface.text(
+            &label,
+            rect(
+                thumb.left,
+                thumb.bottom + 6. * s,
+                thumb.left + 420. * s,
+                thumb.bottom + 30. * s,
+            ),
+            17. * s,
+            false,
+            DWRITE_TEXT_ALIGNMENT_LEADING,
+            rgba(1., 1., 1., 0.9),
+        );
+    } else {
+        target.DrawRectangle(
+            &thumb,
+            surface.brush(rgba(1., 1., 1., 0.18)),
+            1. * s,
+            null_mut(),
+        );
+    }
 
     // The three actions.
     let cy = top + 84. * s;
@@ -887,7 +1014,7 @@ unsafe fn draw_bar(
             label
         };
         let cx = w / 2. + (i as f32 - 1.) * spacing;
-        let active = i == selected;
+        let active = i + 1 == selected;
         if active {
             let r = 46. * s;
             let disc = D2D1_ELLIPSE {
@@ -914,15 +1041,48 @@ unsafe fn draw_bar(
         draw_icon(surface, *action, cx, cy, s, if active { 1. } else { 0.78 });
     }
 
-    // Controls hint.
-    surface.text(
-        "Cross  Select      Circle  Back",
-        rect(w - 520. * s, top, w - 56. * s, h),
-        19. * s,
-        false,
-        DWRITE_TEXT_ALIGNMENT_TRAILING,
-        rgba(1., 1., 1., 0.55),
-    );
+    // Controls hint, with button symbols.
+    let hint_y = top + bar_h / 2.;
+    let mut x = w - 56. * s;
+    for (glyph, label) in [(1u8, "Back"), (0u8, "Select")] {
+        let width = (12. + label.chars().count() as f32 * 10.) * s;
+        surface.text(
+            label,
+            rect(x - width, hint_y - 16. * s, x, hint_y + 16. * s),
+            19. * s,
+            false,
+            DWRITE_TEXT_ALIGNMENT_TRAILING,
+            rgba(1., 1., 1., 0.7),
+        );
+        let gx = x - width - 18. * s;
+        let c = rgba(1., 1., 1., 0.7);
+        let ring = |r: f32| D2D1_ELLIPSE {
+            point: point(gx, hint_y),
+            radiusX: r,
+            radiusY: r,
+        };
+        target.DrawEllipse(&ring(11. * s), surface.brush(c), 1.7 * s, null_mut());
+        if glyph == 0 {
+            let d = 4.2 * s;
+            target.DrawLine(
+                point(gx - d, hint_y - d),
+                point(gx + d, hint_y + d),
+                surface.brush(c),
+                1.7 * s,
+                null_mut(),
+            );
+            target.DrawLine(
+                point(gx + d, hint_y - d),
+                point(gx - d, hint_y + d),
+                surface.brush(c),
+                1.7 * s,
+                null_mut(),
+            );
+        } else {
+            target.DrawEllipse(&ring(5. * s), surface.brush(c), 1.7 * s, null_mut());
+        }
+        x = gx - 36. * s;
+    }
 }
 
 /// The "Recent gameplay" list, above its button.
@@ -1232,6 +1392,7 @@ unsafe fn run() {
             save_when_ready: false,
             toast: None,
             menu: None,
+            latest: None,
         })
     });
     HUB.window.store(hwnd as isize, Ordering::Release);

@@ -586,6 +586,7 @@ enum Id {
     Folder,
     StartWithWindows,
     AutoStart,
+    AutoBridge,
     CloseAction,
     Fullscreen,
     Sounds,
@@ -776,9 +777,15 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
                 login,
             ),
             toggle(
+                Id::AutoBridge,
+                "Start when a DualSense connects",
+                "Bridge by itself when the controller turns on",
+                c.auto_bridge,
+            ),
+            toggle(
                 Id::AutoStart,
-                "Start the bridge automatically",
-                "Connect as soon as OpenDS opens",
+                "Start the bridge when OpenDS opens",
+                "Wait for the controller from the start",
                 c.auto_start,
             ),
             choice(
@@ -982,6 +989,7 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
         Id::Folder => return Effect::ChooseFolder,
         Id::StartWithWindows => return Effect::Login(!login),
         Id::AutoStart => n.auto_start = !n.auto_start,
+        Id::AutoBridge => n.auto_bridge = !n.auto_bridge,
         Id::CloseAction => {
             let i = match n.close_action {
                 CloseAction::Ask => 0,
@@ -1014,20 +1022,20 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
 // ---------------------------------------------------------------- captures
 
 #[derive(Clone)]
-struct Capture {
-    path: PathBuf,
-    video: bool,
-    game: String,
-    modified: SystemTime,
+pub(crate) struct Capture {
+    pub path: PathBuf,
+    pub video: bool,
+    pub game: String,
+    pub modified: SystemTime,
 }
-struct Thumb {
-    path: PathBuf,
-    width: u32,
-    height: u32,
-    bgra: Vec<u8>,
+pub(crate) struct Thumb {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
 }
 
-fn latest_captures(folder: &str) -> Vec<Capture> {
+pub(crate) fn latest_captures(folder: &str) -> Vec<Capture> {
     let mut found = Vec::new();
     for (root, video) in [
         (crate::capture::screenshot_root(folder), false),
@@ -1066,7 +1074,7 @@ fn latest_captures(folder: &str) -> Vec<Capture> {
 }
 
 /// Thumbnails come from Windows' own thumbnail cache (works for MP4 and PNG).
-fn load_thumbnails(captures: Vec<Capture>) -> Vec<Thumb> {
+pub(crate) fn load_thumbnails(captures: Vec<Capture>) -> Vec<Thumb> {
     use windows::{
         core::HSTRING,
         Win32::{
@@ -2576,7 +2584,7 @@ fn run(commands: Vec<Command>) {
     });
 }
 
-fn open(path: &str) {
+pub(crate) fn open(path: &str) {
     use windows::{
         core::HSTRING, Win32::UI::Shell::ShellExecuteW,
         Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
