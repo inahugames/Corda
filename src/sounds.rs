@@ -35,6 +35,9 @@ pub struct Settings {
     pub controller: bool,
     /// Custom files, by `Sound` order; empty = built-in.
     pub files: [String; 4],
+    /// Level of the controller sounds, 0..=100. They are first brought to a
+    /// common loudness, so quiet files and the soft defaults are audible.
+    pub controller_volume: u8,
 }
 
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
@@ -57,6 +60,7 @@ fn settings() -> Settings {
             interface: true,
             controller: true,
             files: Default::default(),
+            controller_volume: 80,
         })
 }
 pub fn index(sound: Sound) -> usize {
@@ -196,9 +200,24 @@ fn play_wav(_data: Vec<u8>) {}
 
 /// Queues a sound for the controller's speaker, if controller sounds are on.
 pub fn controller(sound: Sound) {
-    if settings().controller {
-        queue_for_controller(&pcm(sound));
+    let s = settings();
+    if s.controller {
+        queue_for_controller(&normalize(&pcm(sound), s.controller_volume));
     }
+}
+
+/// Scales a sound so its peak sits at `volume`% of full scale.
+pub fn normalize(pcm: &[i16], volume: u8) -> Vec<i16> {
+    let peak = pcm
+        .iter()
+        .map(|s| s.unsigned_abs())
+        .max()
+        .unwrap_or(0)
+        .max(1) as f32;
+    let gain = 32767. * 0.95 * volume.min(100) as f32 / 100. / peak;
+    pcm.iter()
+        .map(|s| (*s as f32 * gain).clamp(-32768., 32767.) as i16)
+        .collect()
 }
 
 pub fn queue_for_controller(pcm: &[i16]) {
@@ -333,6 +352,16 @@ mod tests {
         let mut block = vec![50i16; 4];
         assert!(mix_into(&mut block, true));
         assert_eq!(block, vec![150, 150, 50, 50]);
+    }
+
+    #[test]
+    fn normalizing_reaches_the_chosen_level() {
+        let quiet = vec![100i16, -200, 50, 0];
+        let loud = normalize(&quiet, 100);
+        assert_eq!(loud.iter().map(|s| s.unsigned_abs()).max().unwrap(), 31128);
+        let half = normalize(&quiet, 50);
+        assert_eq!(half[1], -15564);
+        assert!(normalize(&quiet, 0).iter().all(|s| *s == 0));
     }
 
     #[test]

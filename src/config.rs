@@ -145,6 +145,8 @@ pub struct Config {
     pub auto_bridge: bool,
     /// "Bridge started" and "Low battery" on the controller speaker.
     pub controller_sounds: bool,
+    /// Level of the controller notification sounds, 0..=100.
+    pub controller_sound_volume: u8,
     /// Custom sound files; empty uses the built-in sound.
     pub sound_bridge_started: String,
     pub sound_low_battery: String,
@@ -205,6 +207,7 @@ impl Default for Config {
             console_sounds: true,
             auto_bridge: true,
             controller_sounds: true,
+            controller_sound_volume: 80,
             sound_bridge_started: String::new(),
             sound_low_battery: String::new(),
             sound_open_bar: String::new(),
@@ -282,6 +285,7 @@ impl Config {
                 self.sound_open_bar.clone(),
                 self.sound_screenshot.clone(),
             ],
+            controller_volume: self.controller_sound_volume.min(100),
         }
     }
     pub fn sound_file(&mut self, sound: crate::sounds::Sound) -> &mut String {
@@ -493,6 +497,7 @@ impl Config {
                 "console_sounds" => boolean!(console_sounds),
                 "auto_bridge" => boolean!(auto_bridge),
                 "controller_sounds" => boolean!(controller_sounds),
+                "controller_sound_volume" => number!(controller_sound_volume),
                 "sound_bridge_started" => cfg.sound_bridge_started = value.to_owned(),
                 "sound_low_battery" => cfg.sound_low_battery = value.to_owned(),
                 "sound_open_bar" => cfg.sound_open_bar = value.to_owned(),
@@ -583,6 +588,7 @@ impl Config {
             console_sounds,
             auto_bridge,
             controller_sounds,
+            controller_sound_volume,
             sound_bridge_started,
             sound_low_battery,
             sound_open_bar,

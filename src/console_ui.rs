@@ -578,6 +578,7 @@ enum Id {
     Speaker,
     Route,
     Volume,
+    NoticeVolume,
     Mic,
     MicGain,
     ShareEnabled,
@@ -607,6 +608,8 @@ enum Value {
     /// A button-like row showing a value; activating it runs an action.
     Action(String),
     Info(String),
+    /// 0..=100; left/right step by 5, the mouse sets it directly.
+    Slider(u8),
 }
 
 struct Row {
@@ -743,16 +746,18 @@ fn controller_rows(section: usize, c: &Config) -> Vec<Row> {
                 vec!["Automatic".into(), "Speaker".into(), "Headset".into()],
                 c.audio_route.min(2) as usize,
             ),
-            choice(
-                Id::Volume,
-                "Speaker volume",
-                "Volume of the built-in speaker",
-                VOLUMES
-                    .iter()
-                    .map(|v| format!("{}%", (*v as u32 * 100 + 127) / 255))
-                    .collect(),
-                nearest(&VOLUMES, c.speaker_volume),
-            ),
+            Row {
+                id: Id::Volume,
+                title: "Speaker volume",
+                detail: "When the game does not set its own".into(),
+                value: Value::Slider(((c.speaker_volume as u32 * 100 + 127) / 255) as u8),
+            },
+            Row {
+                id: Id::NoticeVolume,
+                title: "Notification sound volume",
+                detail: "Bridge started and low battery sounds".into(),
+                value: Value::Slider(c.controller_sound_volume.min(100)),
+            },
         ],
         _ => vec![
             toggle(
@@ -993,6 +998,28 @@ enum Effect {
     None,
 }
 
+fn percent(id: Id, c: &Config) -> Option<u8> {
+    match id {
+        Id::Volume => Some(((c.speaker_volume as u32 * 100 + 127) / 255) as u8),
+        Id::NoticeVolume => Some(c.controller_sound_volume.min(100)),
+        _ => None,
+    }
+}
+
+fn set_percent(id: Id, c: &Config, value: u8) -> Effect {
+    let mut n = c.clone();
+    match id {
+        Id::Volume => n.speaker_volume = ((value.min(100) as u32 * 255 + 50) / 100) as u8,
+        Id::NoticeVolume => n.controller_sound_volume = value.min(100),
+        _ => return Effect::None,
+    }
+    if n == *c {
+        Effect::None
+    } else {
+        Effect::Config(n)
+    }
+}
+
 fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
     let mut n = c.clone();
     let cycle = |len: usize, index: usize| -> usize {
@@ -1022,8 +1049,12 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
         }
         Id::Speaker => n.audio_enabled = !n.audio_enabled,
         Id::Route => n.audio_route = cycle(3, n.audio_route.min(2) as usize) as u8,
-        Id::Volume => {
-            n.speaker_volume = VOLUMES[clamp(VOLUMES.len(), nearest(&VOLUMES, n.speaker_volume))]
+        Id::Volume | Id::NoticeVolume => {
+            if step == 0 {
+                return Effect::None;
+            }
+            let current = percent(id, c).unwrap_or(0) as i32;
+            return set_percent(id, c, (current + step * 5).clamp(0, 100) as u8);
         }
         Id::Mic => n.microphone_enabled = !n.microphone_enabled,
         Id::MicGain => {
@@ -1277,6 +1308,7 @@ enum Hit {
     Section(usize),
     Row(usize),
     Step(usize, i32),
+    Slider(usize),
     Thumb(usize),
     OpenFolder,
 }
@@ -1319,6 +1351,8 @@ struct Ui {
     placement: Option<WINDOWPLACEMENT>,
     /// Set when the current input already played a sound.
     sounded: std::cell::Cell<bool>,
+    /// Last mouse position in layout coordinates, for sliders.
+    mouse_x: f32,
 }
 
 thread_local! {
@@ -1410,7 +1444,7 @@ impl Ui {
     fn change_row(&mut self, index: usize, step: i32, out: &mut Vec<Command>) {
         let rows = self.rows();
         let Some(row) = rows.get(index) else { return };
-        if step != 0 && !matches!(row.value, Value::Choice(..)) {
+        if step != 0 && !matches!(row.value, Value::Choice(..) | Value::Slider(_)) {
             return;
         }
         match change(row.id, &self.cfg(), self.login, step) {
@@ -1508,7 +1542,7 @@ impl Ui {
                     Event::Left | Event::Right => {
                         let is_choice = matches!(
                             self.rows().get(self.row).map(|r| &r.value),
-                            Some(Value::Choice(..))
+                            Some(Value::Choice(..) | Value::Slider(_))
                         );
                         if is_choice {
                             self.change_row(
@@ -1586,9 +1620,25 @@ impl Ui {
         }
     }
 
-    fn hit(&self, x: f32, y: f32) -> Option<Hit> {
+    /// Sets a slider from the mouse position.
+    fn slide(&mut self, index: usize, out: &mut Vec<Command>) {
+        let Some((r, _)) = self.hits.iter().find(|(_, h)| *h == Hit::Slider(index)) else {
+            return;
+        };
+        let (left, right) = (r.left + 12., r.right - 12.);
+        let value = (((self.mouse_x - left) / (right - left)).clamp(0., 1.) * 100.).round() as u8;
+        let rows = self.rows();
+        let Some(row) = rows.get(index) else { return };
+        if let Effect::Config(c) = set_percent(row.id, &self.cfg(), value) {
+            self.config = Some(c.clone());
+            out.push(Command::Apply(c));
+        }
+    }
+
+    fn hit(&mut self, x: f32, y: f32) -> Option<Hit> {
         let (s, ox, oy) = self.scale;
         let (lx, ly) = ((x - ox) / s, (y - oy) / s);
+        self.mouse_x = lx;
         // Later entries are drawn on top; check them first.
         self.hits
             .iter()
@@ -1610,7 +1660,7 @@ impl Ui {
             Hit::Tile(i) => self.home = i,
             Hit::Power => self.home = 4,
             Hit::Section(_) => {}
-            Hit::Row(i) | Hit::Step(i, _) => {
+            Hit::Row(i) | Hit::Step(i, _) | Hit::Slider(i) => {
                 self.row = i;
                 self.in_rows = true;
                 self.cap_strip = None;
@@ -1652,6 +1702,7 @@ impl Ui {
             }
             Hit::Row(i) => self.change_row(i, 0, out),
             Hit::Step(i, step) => self.change_row(i, step, out),
+            Hit::Slider(i) => self.slide(i, out),
             Hit::Thumb(i) => {
                 if let Some(c) = self.captures.get(i) {
                     out.push(Command::Open(c.path.clone()));
@@ -2255,6 +2306,33 @@ impl Ui {
                     hex(TEXT, 1.),
                 );
             }
+            Value::Slider(value) => {
+                let (left, right) = (r.right - 330., r.right - 90.);
+                let fill = left + (right - left) * *value as f32 / 100.;
+                g.fill(
+                    rect(left, mid - 3., right, mid + 3.),
+                    3.,
+                    rgba(1., 1., 1., 0.18),
+                );
+                g.fill(
+                    rect(left, mid - 3., fill.max(left + 6.), mid + 3.),
+                    3.,
+                    hex(ACCENT, 1.),
+                );
+                g.circle(fill, mid, if focused { 11. } else { 9. }, hex(0xffffff, 1.));
+                g.text(
+                    &format!("{value}%"),
+                    rect(right + 10., mid - 14., r.right - 24., mid + 14.),
+                    16.,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                    Align::Right,
+                    hex(if focused { TEXT } else { SOFT }, 1.),
+                );
+                hits.push((
+                    rect(left - 12., r.top, right + 12., r.bottom),
+                    Hit::Slider(index),
+                ));
+            }
             Value::Info(label) => {
                 g.text(
                     label,
@@ -2353,6 +2431,7 @@ impl Ui {
         if self.in_rows {
             match rows.get(self.row).map(|r| &r.value) {
                 Some(Value::Choice(..)) => hints.push((Icon::Arrows, "Change")),
+                Some(Value::Slider(_)) => hints.push((Icon::Arrows, "Adjust")),
                 Some(Value::Toggle(_)) => hints.push((Icon::Cross, "Toggle")),
                 Some(Value::Action(_)) => hints.push((Icon::Cross, "Open")),
                 _ => {}
@@ -2554,6 +2633,7 @@ impl Ui {
             Some(_) => hints.push((Icon::Cross, "Open")),
             None => match rows.get(self.row).map(|r| &r.value) {
                 Some(Value::Choice(..)) => hints.push((Icon::Arrows, "Change")),
+                Some(Value::Slider(_)) => hints.push((Icon::Arrows, "Adjust")),
                 Some(Value::Toggle(_)) => hints.push((Icon::Cross, "Toggle")),
                 Some(Value::Action(_)) => hints.push((Icon::Cross, "Change")),
                 _ => {}
@@ -2775,9 +2855,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LP
                 (lparam & 0xFFFF) as u16 as i16 as f32,
                 ((lparam >> 16) & 0xFFFF) as u16 as i16 as f32,
             );
+            let dragging = wparam & MK_LBUTTON != 0;
             with_ui(|u| {
                 if let Some(h) = u.hit(x, y) {
                     u.hover(h);
+                    if let (true, Hit::Slider(i)) = (dragging, h) {
+                        u.slide(i, &mut commands);
+                    }
                 }
             });
             Some(0)
@@ -2918,6 +3002,7 @@ pub fn create(host: Box<dyn Host>) -> Result<(), String> {
             fullscreen: false,
             placement: None,
             sounded: std::cell::Cell::new(false),
+            mouse_x: 0.,
         };
         UI.with(|u| *u.borrow_mut() = Some(ui));
         if fullscreen {
