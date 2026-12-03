@@ -26,7 +26,7 @@ try {
     Copy-Item vendor/viiper/libVIIPER.dll $stage
     Copy-Item vendor/viiper/build-info.json (Join-Path $stage 'viiper-build-info.json')
     Copy-Item vendor/opus/libopus-0.dll $stage
-    Copy-Item README.md,README.zh-CN.md,LICENSE,THIRD-PARTY.md $stage
+    Copy-Item README.md,LICENSE,THIRD-PARTY.md $stage
     Copy-Item licenses $stage -Recurse
     $packageScripts = Join-Path $stage 'scripts'
     New-Item -ItemType Directory -Path $packageScripts | Out-Null

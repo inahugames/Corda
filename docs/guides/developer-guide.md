@@ -1,4 +1,4 @@
-# OpenDS 开发者指南
+# Corda 开发者指南
 
 ## 架构
 
@@ -41,7 +41,7 @@
 | `audio.rs` | PCM 处理：下混、重采样、触觉抽取、报告组装 |
 | `audio_thread.rs` | 音频编码线程与环形缓冲 |
 | `opus.rs` | libopus 运行时绑定 |
-| `config.rs` | `opends.ini` 解析 |
+| `config.rs` | `corda.ini` 解析 |
 | `logging.rs` | 诊断日志 |
 | `startup.rs` | 当前用户的 Windows 登录自启设置 |
 
@@ -65,7 +65,7 @@
 
 **约束**：回调运行在 USB 通路上，**绝不能阻塞**。所有回调只做拷贝或入队，抢不到锁就丢弃该帧。
 
-缓冲是队列容量上限，默认 4 块，范围 1–128，可通过 `opends.ini` 的 `buffer` 调整。每块 512 帧≈10.7 ms，队列排满时 4 块约 43 ms、128 块约 1.37 s；实际延迟取决于当时排队的数据量。溢出时丢最老的帧，保证延迟有界。
+缓冲是队列容量上限，默认 4 块，范围 1–128，可通过 `corda.ini` 的 `buffer` 调整。每块 512 帧≈10.7 ms，队列排满时 4 块约 43 ms、128 块约 1.37 s；实际延迟取决于当时排队的数据量。溢出时丢最老的帧，保证延迟有界。
 
 ---
 
@@ -124,12 +124,12 @@ cargo test --offline
 **恢复手柄可见**
 
 ```powershell
-opends.exe restore
+corda.exe restore
 ```
 
 **日志**
 
-`logging.rs` 会在启动时做自检，异常写入 `%LOCALAPPDATA%\OpenDS\`。
+`logging.rs` 会在启动时做自检，异常写入 `%LOCALAPPDATA%\Corda\`。
 
 ---
 

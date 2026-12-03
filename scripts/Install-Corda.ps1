@@ -9,7 +9,7 @@ if (Get-Process corda -ErrorAction SilentlyContinue | Where-Object { $_.Path -an
     throw 'Exit the installed Corda before updating.'
 }
 New-Item -ItemType Directory -Force -Path $destinationPath | Out-Null
-foreach ($file in @('corda.exe','libVIIPER.dll','libopus-0.dll','viiper-build-info.json','README.md','README.zh-CN.md','LICENSE','THIRD-PARTY.md','SHA256SUMS.txt')) {
+foreach ($file in @('corda.exe','libVIIPER.dll','libopus-0.dll','viiper-build-info.json','README.md','LICENSE','THIRD-PARTY.md','SHA256SUMS.txt')) {
     Copy-Item -LiteralPath (Join-Path $source $file) -Destination $destinationPath -Force
 }
 foreach ($folder in @('scripts','licenses','docs')) {

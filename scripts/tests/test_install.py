@@ -51,7 +51,7 @@ def main():
                 script = source / 'scripts/Install-Corda.ps1'
                 shutil.copyfile(ROOT / 'scripts/Install-Corda.ps1', script)
                 for name in ('corda.exe', 'libVIIPER.dll', 'libopus-0.dll',
-                             'viiper-build-info.json', 'README.md', 'README.zh-CN.md',
+                             'viiper-build-info.json', 'README.md',
                              'LICENSE', 'THIRD-PARTY.md', 'SHA256SUMS.txt'):
                     (source / name).write_bytes(b'fixture')
                 harness = fixture / 'check.ps1'
