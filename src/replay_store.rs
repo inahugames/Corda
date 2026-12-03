@@ -84,6 +84,22 @@ pub fn output_size(width: u32, height: u32, lines: u32) -> (u32, u32) {
     ((w & !1).max(2), (h & !1).max(2))
 }
 
+/// Where a `source`-sized picture goes inside `target`: as large as fits with
+/// its shape kept, centred, on even pixels. Returns (x, y, width, height).
+pub fn fit(source: (u32, u32), target: (u32, u32)) -> (u32, u32, u32, u32) {
+    let (sw, sh) = (source.0.max(1) as u64, source.1.max(1) as u64);
+    let (tw, th) = (target.0 as u64, target.1 as u64);
+    let (w, h) = if sw * th >= sh * tw {
+        (tw, sh * tw / sw)
+    } else {
+        (sw * th / sh, th)
+    };
+    let (w, h) = ((w as u32 & !1).max(2), (h as u32 & !1).max(2));
+    let x = ((target.0 - w.min(target.0)) / 2) & !1;
+    let y = ((target.1 - h.min(target.1)) / 2) & !1;
+    (x, y, w, h)
+}
+
 /// About 0.08 bits per pixel per frame: ~10 Mbit/s for 1080p60.
 pub fn bitrate_for(width: u32, height: u32, fps: u32) -> u32 {
     let bits = width as u64 * height as u64 * fps as u64 * 8 / 100;
@@ -469,6 +485,16 @@ impl Converter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_fit_with_their_shape_kept() {
+        assert_eq!(fit((1920, 1080), (1920, 1080)), (0, 0, 1920, 1080));
+        assert_eq!(fit((1280, 720), (1920, 1080)), (0, 0, 1920, 1080));
+        // 4:3 window in a 16:9 clip: bars left and right.
+        assert_eq!(fit((1024, 768), (1920, 1080)), (240, 0, 1440, 1080));
+        // Ultrawide in 16:9: bars top and bottom.
+        assert_eq!(fit((3440, 1440), (1920, 1080)), (0, 138, 1920, 802));
+    }
 
     fn params() -> VideoParams {
         VideoParams {

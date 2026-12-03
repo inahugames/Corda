@@ -22,7 +22,7 @@ use windows::{
     core::{Interface, PCWSTR},
     Graphics::{Capture::Direct3D11CaptureFramePool, DirectX::DirectXPixelFormat},
     Win32::{
-        Foundation::{CloseHandle, RECT},
+        Foundation::{CloseHandle, HWND, RECT},
         Graphics::{
             Direct3D11::*,
             Dxgi::Common::{
@@ -302,6 +302,8 @@ struct Converter {
     input_view: ID3D11VideoProcessorInputView,
     outputs: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
     next: usize,
+    /// Size of the frames it takes.
+    input_size: (u32, u32),
 }
 impl Converter {
     unsafe fn new(
@@ -363,9 +365,29 @@ impl Converter {
             right: ow as i32,
             bottom: oh as i32,
         };
+        // Fit the picture inside the clip's fixed size, keeping its shape;
+        // the rest stays black.
+        let (x, y, w, h) = store::fit((iw, ih), (ow, oh));
+        let placed = RECT {
+            left: x as i32,
+            top: y as i32,
+            right: (x + w) as i32,
+            bottom: (y + h) as i32,
+        };
         video.VideoProcessorSetStreamSourceRect(&processor, 0, true, Some(&source));
-        video.VideoProcessorSetStreamDestRect(&processor, 0, true, Some(&target));
+        video.VideoProcessorSetStreamDestRect(&processor, 0, true, Some(&placed));
         video.VideoProcessorSetOutputTargetRect(&processor, true, Some(&target));
+        let black = D3D11_VIDEO_COLOR {
+            Anonymous: D3D11_VIDEO_COLOR_0 {
+                RGBA: D3D11_VIDEO_COLOR_RGBA {
+                    R: 0.,
+                    G: 0.,
+                    B: 0.,
+                    A: 1.,
+                },
+            },
+        };
+        video.VideoProcessorSetOutputBackgroundColor(&processor, false, &black);
 
         let texture = |w: u32,
                        h: u32,
@@ -437,6 +459,7 @@ impl Converter {
             input_view,
             outputs,
             next: 0,
+            input_size: (iw, ih),
         })
     }
 
@@ -744,17 +767,40 @@ impl Drop for Encoder {
 /// Records the monitor the game is on until the session ends, the game moves to
 /// another monitor or the screen's resolution changes.
 unsafe fn record_video() -> Result<(), String> {
-    let window = capture::foreground();
+    // By default only the game's window is recorded, so other windows on
+    // top of it (or on another monitor) never end up in clips.
+    use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+    let whole = capture::whole_monitor();
+    let window = capture::game();
+    if window == 0 && !whole {
+        // Nothing that could be a game is open yet.
+        std::thread::sleep(Duration::from_secs(1));
+        return Ok(());
+    }
+    let window = if whole {
+        capture::game_or_foreground()
+    } else {
+        window
+    };
     let monitor: HMONITOR = capture::monitor_of(window);
     let device = capture::create_device_with(D3D11_CREATE_DEVICE_VIDEO_SUPPORT)?;
     if let Ok(multithread) = device.context.cast::<ID3D11Multithread>() {
         let _ = multithread.SetMultithreadProtected(true);
     }
-    let item = capture::monitor_item(monitor)?;
-    let size = item.Size().map_err(context_err("Size"))?;
+    let item = capture::item_for(window)?;
+    let mut size = item.Size().map_err(context_err("Size"))?;
     let (iw, ih) = (size.Width.max(2) as u32, size.Height.max(2) as u32);
+    // Clips keep the monitor's size, so a window resizing or going full
+    // screen doesn't start a new clip (and lose what was buffered).
+    let screen = capture::monitor_item(monitor)?
+        .Size()
+        .map_err(context_err("monitor size"))?;
     let lines = settings().lines;
-    let (ow, oh) = store::output_size(iw, ih, lines);
+    let (ow, oh) = store::output_size(
+        screen.Width.max(2) as u32,
+        screen.Height.max(2) as u32,
+        lines,
+    );
     let params = VideoParams {
         width: ow,
         height: oh,
@@ -788,7 +834,12 @@ unsafe fn record_video() -> Result<(), String> {
     }
     RECORDING.store(true, Ordering::Release);
     crate::logging::record(&format!(
-        "Recent gameplay: recording {iw}x{ih} as {ow}x{oh} at {} kbit/s",
+        "Recent gameplay: recording {} ({iw}x{ih}) as {ow}x{oh} at {} kbit/s",
+        if whole {
+            "the whole screen".to_string()
+        } else {
+            capture::target_for(window).game
+        },
         params.bitrate / 1000
     ));
     let mut reported = Instant::now();
@@ -812,11 +863,27 @@ unsafe fn record_video() -> Result<(), String> {
                 crate::logging::record("Recent gameplay: resolution setting changed; restarting");
                 break Ok(());
             }
-            if capture::monitor_of(capture::foreground()) != monitor {
-                crate::logging::record(
-                    "Recent gameplay: the game moved to another monitor; restarting",
-                );
+            if capture::whole_monitor() != whole {
+                crate::logging::record("Recent gameplay: capture setting changed; restarting");
                 break Ok(());
+            }
+            if whole {
+                if capture::monitor_of(capture::game_or_foreground()) != monitor {
+                    crate::logging::record(
+                        "Recent gameplay: the game moved to another monitor; restarting",
+                    );
+                    break Ok(());
+                }
+            } else {
+                let game = capture::game();
+                if game != window && game != 0 {
+                    crate::logging::record("Recent gameplay: switching to another game");
+                    break Ok(());
+                }
+                if !IsWindow(Some(HWND(window as _))).as_bool() {
+                    crate::logging::record("Recent gameplay: the game closed");
+                    break Ok(());
+                }
             }
         }
         let mut busy = false;
@@ -846,12 +913,34 @@ unsafe fn record_video() -> Result<(), String> {
             if let Some(frame) = newest {
                 STATS.captured.fetch_add(1, Ordering::Relaxed);
                 busy = true;
-                if frame.ContentSize().map(|s| (s.Width, s.Height)).ok()
-                    != Some((size.Width, size.Height))
+                let content = frame.ContentSize().ok();
+                if let Some(c) =
+                    content.filter(|c| (c.Width, c.Height) != (size.Width, size.Height))
                 {
+                    // The window was resized: take the new size, keep the clip.
                     let _ = frame.Close();
-                    crate::logging::record("Recent gameplay: the screen size changed; restarting");
-                    break Ok(());
+                    if c.Width < 16 || c.Height < 16 {
+                        continue; // minimized or not drawn yet
+                    }
+                    size = c;
+                    if let Err(e) = pool.Recreate(
+                        &device.winrt,
+                        DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                        2,
+                        size,
+                    ) {
+                        break Err(format!("Recreate: {e}"));
+                    }
+                    match Converter::new(
+                        &device.device,
+                        &device.context,
+                        (size.Width as u32, size.Height as u32),
+                        (ow, oh),
+                    ) {
+                        Ok(c) => converter = c,
+                        Err(e) => break Err(e),
+                    }
+                    continue;
                 }
                 let time = frame
                     .SystemRelativeTime()
@@ -863,6 +952,19 @@ unsafe fn record_video() -> Result<(), String> {
                         .and_then(|s| s.cast::<windows::Win32::System::WinRT::Direct3D11::IDirect3DDxgiInterfaceAccess>())
                         .and_then(|a| unsafe { a.GetInterface() })
                         .map_err(context_err("frame surface"));
+                    let texture = texture.and_then(|t| {
+                        let mut desc = D3D11_TEXTURE2D_DESC::default();
+                        unsafe { t.GetDesc(&mut desc) };
+                        if (desc.Width, desc.Height) == converter.input_size {
+                            Ok(t)
+                        } else {
+                            Err(String::new()) // an old frame from before a resize
+                        }
+                    });
+                    if texture.as_ref().is_err_and(|e| e.is_empty()) {
+                        let _ = frame.Close();
+                        continue;
+                    }
                     let converted = texture.and_then(|t| converter.convert(&t));
                     match converted {
                         Ok(nv12) => {

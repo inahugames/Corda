@@ -753,6 +753,7 @@ fn run_session(
     }
     let audio = AudioSession::new(cfg.buffer as usize);
     let mut mute = crate::mic_mute::Mute::start();
+    let mut activity = crate::capture::Activity::default();
     #[cfg(feature = "paired-feedback-experiment")]
     let _ = audio
         .paired_device_buffer
@@ -1023,6 +1024,10 @@ fn run_session(
                         .store(s.connection & 1 != 0, Ordering::Relaxed);
                 }
                 if let Some(mut usb) = report.usb_payload() {
+                    // Whatever is focused while the controller is used is the game.
+                    if activity.used(&usb, Instant::now()) {
+                        crate::capture::controller_used();
+                    }
                     guide.apply(&mut usb, attached_at.elapsed());
                     mute.filter(&mut usb, microphone.is_some());
                     let battery = state
