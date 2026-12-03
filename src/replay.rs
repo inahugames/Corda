@@ -50,8 +50,8 @@ use windows::{
         },
         System::{
             Com::{
-                CoCreateInstance, CoInitializeEx, CoTaskMemFree, StructuredStorage::PROPVARIANT,
-                BLOB, CLSCTX_ALL, COINIT_MULTITHREADED,
+                CoCreateInstance, CoInitializeEx, CoTaskMemAlloc, CoTaskMemFree,
+                StructuredStorage::PROPVARIANT, BLOB, CLSCTX_ALL, COINIT_MULTITHREADED,
             },
             Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
             Threading::{CreateEventW, WaitForSingleObject},
@@ -1127,13 +1127,22 @@ unsafe fn loopback_without_corda() -> Result<IAudioClient, String> {
             },
         },
     };
+    // Windows frees the blob with CoTaskMemFree once it has read it, so it
+    // must come from CoTaskMemAlloc (a pointer to the stack corrupts the heap
+    // and crashes the program a moment later).
+    let size = std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>();
+    let blob = CoTaskMemAlloc(size) as *mut u8;
+    if blob.is_null() {
+        return Err("out of memory".into());
+    }
+    std::ptr::copy_nonoverlapping(&params as *const _ as *const u8, blob, size);
     let mut prop = PROPVARIANT::default();
     {
         let inner = &mut *prop.Anonymous.Anonymous;
         inner.vt = VT_BLOB;
         inner.Anonymous.blob = BLOB {
-            cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
-            pBlobData: &params as *const _ as *mut u8,
+            cbSize: size as u32,
+            pBlobData: blob,
         };
     }
     let (tx, rx) = std::sync::mpsc::channel();
