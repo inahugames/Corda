@@ -708,8 +708,7 @@ fn run_session(
     {
         return Ok(());
     }
-    let share_settings = cfg.share_settings();
-    crate::share::configure(share_settings.clone());
+    crate::share::configure(cfg.share_settings());
     crate::replay::configure(cfg.replay_settings());
     // Record recent gameplay only while the controller is bridged.
     struct ReplayActive;
@@ -1018,12 +1017,7 @@ fn run_session(
                 }
                 if let Some(mut usb) = report.usb_payload() {
                     guide.apply(&mut usb, attached_at.elapsed());
-                    crate::share::filter(
-                        &mut share_filter,
-                        &mut usb,
-                        attached_at.elapsed(),
-                        &share_settings,
-                    );
+                    crate::share::filter(&mut share_filter, &mut usb, attached_at.elapsed());
                     if !session.device.send_raw_report(&usb) {
                         return Err(crate::tr!(bridge_could_not_submit_virtual_device_input).into());
                     }

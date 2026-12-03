@@ -111,6 +111,13 @@ struct Controls {
     hidhide_auto: nwg::Button,
     hidhide_open: nwg::Button,
     notice: nwg::Notice,
+    share_enabled: nwg::CheckBox,
+    share_touchpad: nwg::CheckBox,
+    share_replay: nwg::CheckBox,
+    share_minutes: nwg::ComboBox<String>,
+    share_folder: nwg::TextInput,
+    share_choose: nwg::Button,
+    share_default: nwg::Button,
     nav: Vec<nwg::Button>,
 }
 struct App {
@@ -501,6 +508,40 @@ impl App {
                 cfg.multimedia_priority
             );
             ui.headphone.set_enabled(cfg.headphone_volume_override);
+            cb!(
+                share_enabled,
+                crate::tr!(capture_enabled),
+                cfg.share_enabled
+            );
+            cb!(
+                share_touchpad,
+                crate::tr!(capture_touchpad_create),
+                cfg.share_touchpad_create
+            );
+            cb!(share_replay, crate::tr!(capture_replay), cfg.share_replay);
+            input!(share_folder, &cfg.share_folder);
+            button!(share_choose, crate::tr!(capture_folder_choose));
+            button!(share_default, crate::tr!(capture_folder_default));
+            nwg::ComboBox::builder()
+                .flags(unsafe {
+                    nwg::ComboBoxFlags::from_bits_unchecked(
+                        WS_VISIBLE | WS_TABSTOP | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+                    )
+                })
+                .parent(window)
+                .collection(
+                    crate::replay_store::BUFFER_MINUTES
+                        .iter()
+                        .map(|m| format!("{m} {}", crate::tr!(capture_minutes_unit)))
+                        .collect(),
+                )
+                .selected_index(
+                    crate::replay_store::BUFFER_MINUTES
+                        .iter()
+                        .position(|m| *m == cfg.share_replay_minutes)
+                        .or(Some(1)),
+                )
+                .build(&mut ui.share_minutes)?;
             nwg::ComboBox::builder()
                 .flags(unsafe {
                     nwg::ComboBoxFlags::from_bits_unchecked(
@@ -604,6 +645,7 @@ impl App {
                 crate::tr!(gui_device_hiding),
                 crate::tr!(gui_diagnostics_logs),
                 crate::tr!(language_settings_title),
+                crate::tr!(capture_settings_title),
             ] {
                 let mut b = Default::default();
                 nwg::Button::builder()
@@ -749,6 +791,13 @@ impl App {
             &self.speaker.handle,
             &self.headphone.handle,
             &self.fallback.handle,
+            &self.share_enabled.handle,
+            &self.share_touchpad.handle,
+            &self.share_replay.handle,
+            &self.share_minutes.handle,
+            &self.share_folder.handle,
+            &self.share_choose.handle,
+            &self.share_default.handle,
             &self.multimedia_priority.handle,
             #[cfg(feature = "paired-feedback-experiment")]
             &self.paired_device_buffer.handle,
@@ -886,6 +935,27 @@ impl App {
             |left, top, w, bottom, title| card(left, y(top), w, y(bottom) - y(top), title);
         let mut put = |h: &nwg::ControlHandle, left, top, w, ht| control(h, left, y(top), w, ht);
         let mut caption = |left, top, w, title: &str| label(left, y(top), w, title);
+        if self.page.get() == 6 {
+            let inner = width - 32;
+            let left = x + 16;
+            let field = left + inner / 3;
+            let fw = inner - inner / 3;
+            group(x, 100, width, 236, crate::tr!(settings_create_button));
+            put(&self.share_enabled.handle, left, 143, inner, 26);
+            put(&self.share_touchpad.handle, left, 173, inner, 26);
+            caption(left, 204, inner, crate::tr!(capture_create_note));
+            group(x, 252, width, 405, crate::tr!(settings_recent_gameplay));
+            put(&self.share_replay.handle, left, 295, inner, 26);
+            caption(left, 330, inner / 3, crate::tr!(capture_buffer_length));
+            put(&self.share_minutes.handle, field, 328, fw, 200);
+            caption(left, 368, inner, crate::tr!(capture_buffer_note));
+            group(x, 421, width, 560, crate::tr!(settings_capture_folder));
+            put(&self.share_folder.handle, left, 464, inner - 216, 30);
+            put(&self.share_choose.handle, left + inner - 208, 464, 100, 30);
+            put(&self.share_default.handle, left + inner - 100, 464, 100, 30);
+            caption(left, 504, inner, crate::tr!(capture_folder_note));
+            return;
+        }
         if self.page.get() == 5 {
             let inner = width - 32;
             let left = x + 16;
@@ -1087,7 +1157,7 @@ impl App {
                 );
             }
             1 => {}
-            2 | 5 => {
+            2 | 5 | 6 => {
                 self.settings_layout(x, cw, h, &mut put, |_, _, _, _, _| {}, |_, _, _, _| {});
                 if page == 2 {
                     put(&self.refresh.handle, x, h - 54, 136, 36);
@@ -1141,7 +1211,7 @@ impl App {
             .map(theme::hwnd)
             .collect();
         self.placement.borrow_mut().apply(&all, &wanted, dpi);
-        if matches!(page, 2 | 5) {
+        if matches!(page, 2 | 5 | 6) {
             self.refresh_save_button();
         }
         unsafe {
@@ -1231,6 +1301,7 @@ impl App {
             crate::tr!(gui_device_hiding),
             crate::tr!(gui_diagnostics_logs),
             crate::tr!(language_settings_title),
+            crate::tr!(capture_settings_title),
         ];
         let descriptions = [
             crate::tr!(gui_connection_status_and_feedback_at_a_glance),
@@ -1239,6 +1310,7 @@ impl App {
             crate::tr!(gui_let_games_see_only_the_virtual_controller),
             crate::tr!(gui_check_dependencies_and_review_connection_and_recovery),
             crate::tr!(language_settings_description),
+            crate::tr!(capture_settings_description),
         ];
         let p = self.page.get() as usize;
         text(x, 28, cw, 42, titles[p], &f.title, theme::palette().text);
@@ -1339,7 +1411,7 @@ impl App {
                 }
             }
             1 => {}
-            2 | 5 => self.settings_layout(
+            2 | 5 | 6 => self.settings_layout(
                 x,
                 cw,
                 h,
@@ -1780,6 +1852,17 @@ impl App {
         c.microphone_gain_db = self.mic_gain.pos().min(50) as u8;
         c.microphone_buffer_ms = selected_mic_buffer(&self.mic_buffer, &self.mic_buffers);
         c.audio_route = self.route.selection().unwrap_or(0) as u8;
+        c.share_enabled = checked(&self.share_enabled);
+        c.share_touchpad_create = checked(&self.share_touchpad);
+        c.share_replay = checked(&self.share_replay);
+        if let Some(&minutes) = self
+            .share_minutes
+            .selection()
+            .and_then(|i| crate::replay_store::BUFFER_MINUTES.get(i))
+        {
+            c.share_replay_minutes = minutes;
+        }
+        c.share_folder = self.share_folder.text().trim().to_owned();
         c.device_path = self
             .device
             .selection()
@@ -1862,6 +1945,25 @@ impl App {
         self.refresh_dependencies();
         Ok(())
     }
+    fn choose_capture_folder(&self) -> Result<(), String> {
+        let current = self.share_folder.text();
+        let mut dialog = nwg::FileDialog::default();
+        let mut builder = nwg::FileDialog::builder()
+            .title(crate::tr!(capture_folder_title))
+            .action(nwg::FileDialogAction::OpenDirectory);
+        if !current.trim().is_empty() && std::path::Path::new(current.trim()).is_dir() {
+            builder = builder.default_folder(current.trim());
+        }
+        builder.build(&mut dialog).map_err(|e| e.to_string())?;
+        // The folder picker runs a nested message loop; hold no RefCell borrows.
+        if !dialog.run(Some(&self.window)) {
+            return Ok(());
+        }
+        let folder = dialog.get_selected_item().map_err(|e| e.to_string())?;
+        self.share_folder.set_text(&folder.to_string_lossy());
+        self.refresh_save_button();
+        Ok(())
+    }
     fn choose_dependency_directory(
         &self,
         component: crate::dependency_paths::Component,
@@ -1933,6 +2035,9 @@ impl App {
         }
         self.saved_login.set(startup);
         *self.config.borrow_mut() = c.clone();
+        // Capture settings apply right away, even while bridging.
+        crate::share::configure(c.share_settings());
+        crate::replay::configure(c.replay_settings());
         self.refresh_save_button();
         Ok(c)
     }
@@ -2581,7 +2686,7 @@ impl App {
             }
             return;
         }
-        if matches!(self.page.get(), 2 | 5)
+        if matches!(self.page.get(), 2 | 5 | 6)
             && (event == E::OnTextInput
                 && [
                     &self.port.handle,
@@ -2590,6 +2695,7 @@ impl App {
                     &self.headphone.handle,
                     &self.fallback.handle,
                     &self.battery_threshold.handle,
+                    &self.share_folder.handle,
                 ]
                 .contains(&&handle)
                 || event == E::OnComboxBoxSelection
@@ -2597,6 +2703,7 @@ impl App {
                         &self.device.handle,
                         &self.route.handle,
                         &self.haptic_gain.handle,
+                        &self.share_minutes.handle,
                     ]
                     .contains(&&handle)
                 || event == E::OnButtonClick
@@ -2611,6 +2718,9 @@ impl App {
                         &self.auto_start.handle,
                         &self.start_on_login.handle,
                         &self.enable_bluetooth.handle,
+                        &self.share_enabled.handle,
+                        &self.share_touchpad.handle,
+                        &self.share_replay.handle,
                     ]
                     .contains(&&handle))
         {
@@ -2867,6 +2977,12 @@ impl App {
             )
         } else if handle == self.hidhide_open {
             self.open_hidhide()
+        } else if handle == self.share_choose {
+            self.choose_capture_folder()
+        } else if handle == self.share_default {
+            self.share_folder.set_text("");
+            self.refresh_save_button();
+            Ok(())
         } else {
             Ok(())
         };
@@ -3029,7 +3145,7 @@ fn run_inner(
             return Err(crate::tr!(gui_could_not_restore_the_close_confirmation).into());
         }
         app.window.set_visible(true);
-        for page in 0..6 {
+        for page in 0..7 {
             app.page.set(page);
             app.layout();
             if std::env::args().any(|arg| arg == "--smoke-commands") {
@@ -3063,7 +3179,7 @@ fn run_inner(
             std::env::var("OPENDS_UI_SMOKE_PAGE")
                 .ok()
                 .and_then(|s| s.parse::<u8>().ok())
-                .filter(|&p| p < 6)
+                .filter(|&p| p < 7)
                 .unwrap_or(1),
         );
         app.layout();

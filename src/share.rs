@@ -313,9 +313,15 @@ impl ShareFilter {
 }
 
 /// Bridge-side entry point: filters the report and forwards events to the overlay.
-pub fn filter(state: &mut ShareFilter, usb: &mut [u8; 64], now: Duration, settings: &Settings) {
+/// Settings are read on every report so changes in the settings window apply
+/// immediately.
+pub fn filter(state: &mut ShareFilter, usb: &mut [u8; 64], now: Duration) {
     let bar_open = HUB.bar_open.load(Ordering::Acquire);
-    let events: Vec<Event> = state.apply(usb, now, settings, bar_open).to_vec();
+    let settings = match HUB.settings.lock() {
+        Ok(s) => s.clone(),
+        Err(_) => return,
+    };
+    let events: Vec<Event> = state.apply(usb, now, &settings, bar_open).to_vec();
     for event in events {
         if event == Event::OpenBar {
             // Mark it open now so the very next report is already neutral.

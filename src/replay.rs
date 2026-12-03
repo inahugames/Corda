@@ -103,6 +103,13 @@ impl Ring {
             let params = writer.params;
             self.open(params, record.time);
         }
+        if let Some(writer) = self.writer.as_ref() {
+            record_to_file(record, writer.params);
+        }
+        if !settings().enabled {
+            // Only a recording is running; recent gameplay is turned off.
+            return;
+        }
         if let Some(writer) = self.writer.as_mut() {
             if let Err(e) = writer.write(record) {
                 fail(format!("Could not write the gameplay buffer: {e}"));
@@ -180,7 +187,7 @@ pub fn set_active(active: bool) {
     ACTIVE.store(active, Ordering::Release);
 }
 fn wanted() -> bool {
-    ACTIVE.load(Ordering::Acquire) && settings().enabled
+    ACTIVE.load(Ordering::Acquire) && (settings().enabled || recording_elapsed().is_some())
 }
 pub fn is_recording() -> bool {
     RECORDING.load(Ordering::Acquire)
@@ -1256,6 +1263,127 @@ pub fn save(seconds: u32, window: isize, folder: &str) -> Result<PathBuf, String
     Ok(path)
 }
 
+/// An MP4 file being written from buffered H.264 and AAC records.
+struct Mp4 {
+    writer: IMFSinkWriter,
+    video: u32,
+    audio: u32,
+    /// Buffer time that becomes 0 in the file.
+    origin: i64,
+    wrote_video: bool,
+}
+impl Mp4 {
+    unsafe fn create(
+        path: &std::path::Path,
+        params: VideoParams,
+        header: Option<&[u8]>,
+        origin: i64,
+    ) -> Result<Self, String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        startup_media_foundation();
+        let attributes = {
+            let mut a = None;
+            MFCreateAttributes(&mut a, 3).map_err(context_err("MFCreateAttributes"))?;
+            a.ok_or("MFCreateAttributes returned nothing")?
+        };
+        let _ = attributes.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4);
+        let _ = attributes.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1);
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let writer = MFCreateSinkWriterFromURL(PCWSTR(wide.as_ptr()), None, &attributes)
+            .map_err(context_err("MFCreateSinkWriterFromURL"))?;
+        let video_type = h264_type(params).map_err(context_err("video type"))?;
+        if let Some(header) = header {
+            let _ = video_type.SetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, header);
+        }
+        let video = writer
+            .AddStream(&video_type)
+            .map_err(context_err("AddStream video"))?;
+        writer
+            .SetInputMediaType(video, &video_type, None)
+            .map_err(context_err("SetInputMediaType video"))?;
+        // The buffer already holds AAC, so the audio is copied as it is.
+        let aac = aac_type().map_err(context_err("audio type"))?;
+        let user_data = AAC_USER_DATA
+            .lock()
+            .ok()
+            .and_then(|d| d.clone())
+            .unwrap_or_else(|| AAC_DEFAULT_USER_DATA.to_vec());
+        let _ = aac.SetBlob(&MF_MT_USER_DATA, &user_data);
+        let audio = writer
+            .AddStream(&aac)
+            .map_err(context_err("AddStream audio"))?;
+        writer
+            .SetInputMediaType(audio, &aac, None)
+            .map_err(context_err("SetInputMediaType audio"))?;
+        writer.BeginWriting().map_err(context_err("BeginWriting"))?;
+        Ok(Self {
+            writer,
+            video,
+            audio,
+            origin,
+            wrote_video: false,
+        })
+    }
+
+    /// Writes one record; video starts with a keyframe, audio with the video.
+    unsafe fn write(&mut self, r: &Record) -> Result<(), String> {
+        if r.time < self.origin || (r.kind == Kind::Video && !self.wrote_video && !r.key) {
+            return Ok(());
+        }
+        if r.kind == Kind::Audio && !self.wrote_video {
+            return Ok(());
+        }
+        let buffer = MFCreateMemoryBuffer(r.data.len().max(1) as u32)
+            .map_err(context_err("MFCreateMemoryBuffer"))?;
+        let mut ptr = std::ptr::null_mut();
+        buffer
+            .Lock(&mut ptr, None, None)
+            .map_err(context_err("Lock"))?;
+        std::ptr::copy_nonoverlapping(r.data.as_ptr(), ptr, r.data.len());
+        let _ = buffer.Unlock();
+        buffer
+            .SetCurrentLength(r.data.len() as u32)
+            .map_err(context_err("SetCurrentLength"))?;
+        let sample = MFCreateSample().map_err(context_err("MFCreateSample"))?;
+        sample
+            .AddBuffer(&buffer)
+            .map_err(context_err("AddBuffer"))?;
+        sample
+            .SetSampleTime(r.time - self.origin)
+            .map_err(context_err("SetSampleTime"))?;
+        sample
+            .SetSampleDuration(r.duration.max(1))
+            .map_err(context_err("SetSampleDuration"))?;
+        let stream = match r.kind {
+            Kind::Video => {
+                if r.key {
+                    let _ = sample.SetUINT32(&MFSampleExtension_CleanPoint, 1);
+                }
+                self.wrote_video = true;
+                self.video
+            }
+            Kind::Audio => self.audio,
+        };
+        self.writer
+            .WriteSample(stream, &sample)
+            .map_err(context_err("WriteSample"))
+    }
+
+    unsafe fn finish(self) -> Result<(), String> {
+        if !self.wrote_video {
+            return Err("No video was recorded.".into());
+        }
+        self.writer.Finalize().map_err(context_err("Finalize"))
+    }
+}
+
 unsafe fn mux(
     path: &std::path::Path,
     params: VideoParams,
@@ -1264,98 +1392,161 @@ unsafe fn mux(
     first: i64,
     end: i64,
 ) -> Result<(), String> {
-    let attributes = {
-        let mut a = None;
-        MFCreateAttributes(&mut a, 3).map_err(context_err("MFCreateAttributes"))?;
-        a.ok_or("MFCreateAttributes returned nothing")?
-    };
-    let _ = attributes.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4);
-    let _ = attributes.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1);
-    let _ = attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1);
-    let wide: Vec<u16> = path
-        .as_os_str()
-        .to_string_lossy()
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
-    let writer = MFCreateSinkWriterFromURL(PCWSTR(wide.as_ptr()), None, &attributes)
-        .map_err(context_err("MFCreateSinkWriterFromURL"))?;
-
-    let video = h264_type(params).map_err(context_err("video type"))?;
-    if let Some(header) = header {
-        let _ = video.SetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, header);
-    }
-    let video_stream = writer
-        .AddStream(&video)
-        .map_err(context_err("AddStream video"))?;
-    writer
-        .SetInputMediaType(video_stream, &video, None)
-        .map_err(context_err("SetInputMediaType video"))?;
-
-    // The buffer already holds AAC, so the audio is copied as it is.
-    let aac = aac_type().map_err(context_err("audio type"))?;
-    let user_data = AAC_USER_DATA
-        .lock()
-        .ok()
-        .and_then(|d| d.clone())
-        .unwrap_or_else(|| AAC_DEFAULT_USER_DATA.to_vec());
-    let _ = aac.SetBlob(&MF_MT_USER_DATA, &user_data);
-    let audio_stream = writer
-        .AddStream(&aac)
-        .map_err(context_err("AddStream audio"))?;
-    writer
-        .SetInputMediaType(audio_stream, &aac, None)
-        .map_err(context_err("SetInputMediaType audio"))?;
-    writer.BeginWriting().map_err(context_err("BeginWriting"))?;
-
-    let mut wrote_video = false;
+    let mut mp4 = Mp4::create(path, params, header, first)?;
     for chunk in chunks {
         let mut reader = store::ChunkReader::open(&chunk.storage).map_err(|e| e.to_string())?;
         while let Some(r) = reader.next(true) {
-            if r.time < first || r.time > end {
-                continue;
+            if r.time <= end {
+                mp4.write(&r)?;
             }
-            if r.kind == Kind::Video && !wrote_video && !r.key {
-                continue;
-            }
-            let buffer = MFCreateMemoryBuffer(r.data.len().max(1) as u32)
-                .map_err(context_err("MFCreateMemoryBuffer"))?;
-            let mut ptr = std::ptr::null_mut();
-            buffer
-                .Lock(&mut ptr, None, None)
-                .map_err(context_err("Lock"))?;
-            std::ptr::copy_nonoverlapping(r.data.as_ptr(), ptr, r.data.len());
-            let _ = buffer.Unlock();
-            buffer
-                .SetCurrentLength(r.data.len() as u32)
-                .map_err(context_err("SetCurrentLength"))?;
-            let sample = MFCreateSample().map_err(context_err("MFCreateSample"))?;
-            sample
-                .AddBuffer(&buffer)
-                .map_err(context_err("AddBuffer"))?;
-            sample
-                .SetSampleTime(r.time - first)
-                .map_err(context_err("SetSampleTime"))?;
-            sample
-                .SetSampleDuration(r.duration.max(1))
-                .map_err(context_err("SetSampleDuration"))?;
-            let stream = match r.kind {
-                Kind::Video => {
-                    if r.key {
-                        let _ = sample.SetUINT32(&MFSampleExtension_CleanPoint, 1);
-                    }
-                    wrote_video = true;
-                    video_stream
-                }
-                Kind::Audio => audio_stream,
-            };
-            writer
-                .WriteSample(stream, &sample)
-                .map_err(context_err("WriteSample"))?;
         }
     }
-    if !wrote_video {
-        return Err("No video was buffered for that time.".into());
+    mp4.finish()
+}
+
+/// Longest recording, like the console's default.
+pub const MAX_RECORDING: Duration = Duration::from_secs(60 * 60);
+
+/// A recording being written straight to its MP4 file.
+struct Recording {
+    path: PathBuf,
+    /// Taken from the first frame; a change of screen ends the recording.
+    params: Option<VideoParams>,
+    started: Instant,
+    /// Created at the first keyframe, which supplies the stream header.
+    file: Option<Mp4>,
+    error: Option<String>,
+}
+// The sink writer is free-threaded; it is only used under the mutex.
+unsafe impl Send for Recording {}
+
+static ACTIVE_RECORDING: Mutex<Option<Recording>> = Mutex::new(None);
+/// Set when a recording ended on its own (time limit, screen change, error).
+static RECORDING_ENDED: Mutex<Option<Result<PathBuf, String>>> = Mutex::new(None);
+
+/// Elapsed time of the current recording, if one is running.
+pub fn recording_elapsed() -> Option<Duration> {
+    ACTIVE_RECORDING
+        .lock()
+        .ok()?
+        .as_ref()
+        .map(|r| r.started.elapsed())
+}
+
+/// A recording that stopped by itself since the last call, with its result.
+pub fn take_ended_recording() -> Option<Result<PathBuf, String>> {
+    RECORDING_ENDED.lock().ok()?.take()
+}
+
+pub fn start_recording(window: isize, folder: &str) -> Result<(), String> {
+    if !ACTIVE.load(Ordering::Acquire) {
+        return Err("Start the bridge first.".into());
     }
-    writer.Finalize().map_err(context_err("Finalize"))
+    let target = capture::target_for(window);
+    let path = capture::output_path(&capture::video_root(folder), &target, "mp4");
+    let mut active = ACTIVE_RECORDING
+        .lock()
+        .map_err(|_| "recorder state is unavailable")?;
+    if active.is_some() {
+        return Err("A recording is already running.".into());
+    }
+    *active = Some(Recording {
+        path,
+        params: None,
+        started: Instant::now(),
+        file: None,
+        error: None,
+    });
+    Ok(())
+}
+
+fn finish_recording(recording: Recording) -> Result<PathBuf, String> {
+    let result = match (recording.error, recording.file) {
+        (Some(e), file) => {
+            if let Some(file) = file {
+                let _ = unsafe { file.finish() };
+            }
+            Err(e)
+        }
+        (None, Some(file)) => unsafe { file.finish() },
+        (None, None) => Err("No video was recorded.".into()),
+    };
+    match result {
+        Ok(()) => Ok(recording.path),
+        Err(e) => {
+            if recording.path.metadata().is_ok_and(|m| m.len() == 0) {
+                let _ = std::fs::remove_file(&recording.path);
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Stops the recording and finishes its file. Blocks briefly.
+pub fn stop_recording() -> Result<PathBuf, String> {
+    let recording = ACTIVE_RECORDING
+        .lock()
+        .map_err(|_| "recorder state is unavailable")?
+        .take()
+        .ok_or("No recording is running.")?;
+    finish_recording(recording)
+}
+
+/// Ends a running recording on its own: at the time limit (`reason: None`) or
+/// because recording cannot continue.
+fn end_recording(reason: Option<&str>) {
+    let Some(recording) = ACTIVE_RECORDING.lock().ok().and_then(|mut a| a.take()) else {
+        return;
+    };
+    let result = match (reason, finish_recording(recording)) {
+        (None, result) => result,
+        (Some(reason), Ok(path)) => Err(format!(
+            "{reason} The part recorded so far was saved as {}.",
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        )),
+        (Some(reason), Err(_)) => Err(reason.to_string()),
+    };
+    if let Ok(mut ended) = RECORDING_ENDED.lock() {
+        *ended = Some(result);
+    }
+}
+
+/// Feeds a buffered record to the running recording, if any.
+fn record_to_file(record: &Record, params: VideoParams) {
+    let mut over = None;
+    if let Ok(mut active) = ACTIVE_RECORDING.lock() {
+        if let Some(recording) = active.as_mut() {
+            if *recording.params.get_or_insert(params) != params {
+                over = Some("Recording stopped because the screen changed.");
+            } else if recording.started.elapsed() >= MAX_RECORDING {
+                over = Some("");
+            } else if recording.error.is_none() {
+                if recording.file.is_none() && record.kind == Kind::Video && record.key {
+                    match unsafe {
+                        Mp4::create(
+                            &recording.path,
+                            params,
+                            store::sequence_header(&record.data).as_deref(),
+                            record.time,
+                        )
+                    } {
+                        Ok(file) => recording.file = Some(file),
+                        Err(e) => recording.error = Some(e),
+                    }
+                }
+                if let Some(file) = recording.file.as_mut() {
+                    if let Err(e) = unsafe { file.write(record) } {
+                        recording.error = Some(e);
+                    }
+                }
+            }
+        }
+    }
+    match over {
+        Some("") => end_recording(None),
+        Some(reason) => end_recording(Some(reason)),
+        None => {}
+    }
 }

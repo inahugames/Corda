@@ -38,6 +38,7 @@ use winapi::{
 
 const WM_RESULT: UINT = WM_SHARE + 1;
 const TOAST_TIMER: usize = 0x5A1;
+const RECORDING_TIMER: usize = 0x5A2;
 const TOAST_TIME: Duration = Duration::from_secs(4);
 
 extern "system" {
@@ -64,6 +65,7 @@ enum Outcome {
     Frame(u64, Result<Arc<Frame>, String>),
     Saved(Result<PathBuf, String>),
     Clip(Result<PathBuf, String>),
+    Recorded(Result<PathBuf, String>),
 }
 
 static START: Once = Once::new();
@@ -454,12 +456,26 @@ impl Overlay {
                 }
             }
             Action::Record => {
-                self.notify(
-                    Action::Record,
-                    "Not available yet",
-                    "Recording arrives in the next update.".into(),
-                );
-                self.close();
+                if crate::replay::recording_elapsed().is_some() {
+                    self.close();
+                    self.notify(Action::Record, "Saving recording…", String::new());
+                    let hwnd = self.hwnd as isize;
+                    std::thread::spawn(move || {
+                        post_outcome(hwnd, Outcome::Recorded(crate::replay::stop_recording()));
+                    });
+                } else {
+                    let folder = crate::share::settings().folder;
+                    match crate::replay::start_recording(self.game, &folder) {
+                        Ok(()) => {
+                            SetTimer(self.hwnd, RECORDING_TIMER, 1000, None);
+                            self.close();
+                        }
+                        Err(e) => {
+                            self.notify(Action::Record, "Recording unavailable", e);
+                            self.close();
+                        }
+                    }
+                }
             }
         }
     }
@@ -572,7 +588,35 @@ impl Overlay {
                 self.notify(Action::Recent, "Video clip failed", e);
                 self.render();
             }
+            Outcome::Recorded(result) => {
+                self.recorded(result);
+                self.render();
+            }
         }
+    }
+
+    fn recorded(&mut self, result: Result<PathBuf, String>) {
+        match result {
+            Ok(path) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.notify(Action::Record, "Recording saved", name);
+            }
+            Err(e) => self.notify(Action::Record, "Recording failed", e),
+        }
+    }
+
+    /// Once a second while recording: update the timer, notice automatic stops.
+    unsafe fn recording_tick(&mut self) {
+        if let Some(result) = crate::replay::take_ended_recording() {
+            self.recorded(result);
+        }
+        if crate::replay::recording_elapsed().is_none() {
+            KillTimer(self.hwnd, RECORDING_TIMER);
+        }
+        self.render();
     }
 
     unsafe fn tick(&mut self) {
@@ -588,26 +632,46 @@ impl Overlay {
     }
 
     unsafe fn render(&mut self) {
-        if !self.open && self.toast.is_none() {
+        let recording = crate::replay::recording_elapsed();
+        if !self.open && self.toast.is_none() && recording.is_none() {
             ShowWindow(self.hwnd, SW_HIDE);
-            // Free the monitor-sized buffer while nothing is shown.
+            // Free the buffer while nothing is shown.
             self.surface = None;
             return;
         }
-        let (w, h) = (
+        let (mw, mh) = (
             self.monitor.right - self.monitor.left,
             self.monitor.bottom - self.monitor.top,
         );
-        if w <= 0 || h <= 0 {
+        if mw <= 0 || mh <= 0 {
             return;
         }
+        let (wf, hf) = (mw as f32, mh as f32);
+        let s = hf / 1080.;
+        let toast = self
+            .toast
+            .as_ref()
+            .map(|t| (t.icon, t.title.clone(), t.detail.clone()));
+        // The window covers the whole monitor only while the bar is open; for
+        // notices and the recording indicator it covers just the top-right
+        // corner, so the game keeps its full-screen presentation.
+        let (rx, ry, rw, rh) = if self.open {
+            (0, 0, mw, mh)
+        } else {
+            let mut bottom = 36. * s + 44. * s;
+            if let Some((_, _, detail)) = &toast {
+                bottom = toast_top(s, recording.is_some()) + toast_height(detail, s) + 8. * s;
+            }
+            let width = (560. * s).ceil() as i32;
+            (mw - width, 0, width, (bottom.ceil() as i32).min(mh))
+        };
         if self
             .surface
             .as_ref()
-            .is_none_or(|s| s.width != w || s.height != h)
+            .is_none_or(|s| s.width != rw || s.height != rh)
         {
             self.surface = None;
-            match Surface::new(w, h) {
+            match Surface::new(rw, rh) {
                 Ok(s) => self.surface = Some(s),
                 Err(e) => {
                     crate::logging::record(&format!("Share overlay: {e}"));
@@ -620,10 +684,6 @@ impl Overlay {
             _ => None,
         };
         let (open, selected, generation) = (self.open, self.selected, self.generation);
-        let toast = self
-            .toast
-            .as_ref()
-            .map(|t| (t.icon, t.title.clone(), t.detail.clone()));
         let menu = self.menu.clone();
         let Some(surface) = self.surface.as_mut() else {
             return;
@@ -636,16 +696,22 @@ impl Overlay {
         target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         target.Clear(&rgba(0., 0., 0., 0.));
-        let (wf, hf) = (w as f32, h as f32);
-        let s = hf / 1080.;
+        // Draw in monitor coordinates, shifted to this window's region.
+        let shift = D2D1_MATRIX_3X2_F {
+            matrix: [[1., 0.], [0., 1.], [-(rx as f32), -(ry as f32)]],
+        };
+        target.SetTransform(&shift);
         if open {
             draw_bar(surface, wf, hf, s, selected, thumbnail, frame.as_deref());
             if let Some((choices, index)) = &menu {
                 draw_menu(surface, wf, hf, s, choices, *index);
             }
         }
+        if let Some(elapsed) = recording {
+            draw_recording(surface, wf, s, elapsed);
+        }
         if let Some((icon, title, detail)) = toast {
-            draw_toast(surface, wf, s, icon, &title, &detail);
+            draw_toast(surface, wf, s, recording.is_some(), icon, &title, &detail);
         }
         let result = surface.target.get().EndDraw(null_mut(), null_mut());
         if result < 0 {
@@ -655,10 +721,10 @@ impl Overlay {
         }
         let surface = self.surface.as_ref().unwrap();
         let mut position = POINT {
-            x: self.monitor.left,
-            y: self.monitor.top,
+            x: self.monitor.left + rx,
+            y: self.monitor.top + ry,
         };
-        let mut size = SIZE { cx: w, cy: h };
+        let mut size = SIZE { cx: rw, cy: rh };
         let mut source = POINT { x: 0, y: 0 };
         let mut blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER,
@@ -687,6 +753,59 @@ impl Overlay {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
     }
+}
+
+fn toast_lines(detail: &str) -> f32 {
+    (detail.chars().count() as f32 / 44.).ceil().clamp(1., 6.)
+}
+fn toast_height(detail: &str, s: f32) -> f32 {
+    (74. + 24. * toast_lines(detail)) * s
+}
+/// Notices sit below the recording indicator while one is shown.
+fn toast_top(s: f32, recording: bool) -> f32 {
+    if recording {
+        36. * s + 56. * s
+    } else {
+        36. * s
+    }
+}
+
+/// "● REC 12:34" in the top-right corner while a recording runs.
+unsafe fn draw_recording(surface: &Surface, w: f32, s: f32, elapsed: Duration) {
+    let target = surface.target.get();
+    let secs = elapsed.as_secs();
+    let text = if secs >= 3600 {
+        format!(
+            "REC  {}:{:02}:{:02}",
+            secs / 3600,
+            secs / 60 % 60,
+            secs % 60
+        )
+    } else {
+        format!("REC  {}:{:02}", secs / 60, secs % 60)
+    };
+    let (pw, ph) = (150. * s, 40. * s);
+    let (x, y) = (w - pw - 36. * s, 36. * s);
+    let pill = D2D1_ROUNDED_RECT {
+        rect: rect(x, y, x + pw, y + ph),
+        radiusX: ph / 2.,
+        radiusY: ph / 2.,
+    };
+    target.FillRoundedRectangle(&pill, surface.brush(rgba(0.06, 0.07, 0.10, 0.85)));
+    let dot = D2D1_ELLIPSE {
+        point: point(x + 22. * s, y + ph / 2.),
+        radiusX: 7. * s,
+        radiusY: 7. * s,
+    };
+    target.FillEllipse(&dot, surface.brush(rgba(0.90, 0.12, 0.16, 1.)));
+    surface.text(
+        &text,
+        rect(x + 38. * s, y, x + pw - 12. * s, y + ph),
+        18. * s,
+        true,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+        rgba(1., 1., 1., 0.92),
+    );
 }
 
 /// The bar along the bottom of the screen: preview on the left, the three
@@ -760,7 +879,13 @@ unsafe fn draw_bar(
     // The three actions.
     let cy = top + 84. * s;
     let spacing = 150. * s;
+    let recording = crate::replay::recording_elapsed().is_some();
     for (i, (action, label)) in ITEMS.iter().enumerate() {
+        let label = if *action == Action::Record && recording {
+            "Stop recording"
+        } else {
+            label
+        };
         let cx = w / 2. + (i as f32 - 1.) * spacing;
         let active = i == selected;
         if active {
@@ -958,12 +1083,20 @@ unsafe fn draw_icon(surface: &Surface, action: Action, cx: f32, cy: f32, s: f32,
 }
 
 /// Notice in the top-right corner, like the console's capture notifications.
-unsafe fn draw_toast(surface: &Surface, w: f32, s: f32, icon: Action, title: &str, detail: &str) {
+unsafe fn draw_toast(
+    surface: &Surface,
+    w: f32,
+    s: f32,
+    recording: bool,
+    icon: Action,
+    title: &str,
+    detail: &str,
+) {
     let target = surface.target.get();
     // Long messages (errors) get a taller card and wrap.
-    let lines = (detail.chars().count() as f32 / 44.).ceil().clamp(1., 6.);
-    let (tw, th) = (460. * s, (74. + 24. * lines) * s);
-    let (x, y) = (w - tw - 36. * s, 36. * s);
+    let lines = toast_lines(detail);
+    let (tw, th) = (460. * s, toast_height(detail, s));
+    let (x, y) = (w - tw - 36. * s, toast_top(s, recording));
     let card = D2D1_ROUNDED_RECT {
         rect: rect(x, y, x + tw, y + th),
         radiusX: 12. * s,
@@ -1024,6 +1157,14 @@ unsafe extern "system" fn window_proc(
             OVERLAY.with(|o| {
                 if let Some(o) = o.borrow_mut().as_mut() {
                     o.outcome(*outcome);
+                }
+            });
+            0
+        }
+        WM_TIMER if wparam == RECORDING_TIMER => {
+            OVERLAY.with(|o| {
+                if let Some(o) = o.borrow_mut().as_mut() {
+                    o.recording_tick();
                 }
             });
             0
