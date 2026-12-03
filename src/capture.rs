@@ -1,5 +1,7 @@
-//! Screenshots: grabs the monitor the game is on with Windows.Graphics.Capture and
-//! saves it as PNG. Everything used here ships with Windows 10 1903 and later.
+//! Screenshots and what clips record: the game's own window by default (other
+//! windows on top are left out), or the whole monitor it is on. The game is the
+//! window that was focused the last time the controller was used.
+//! Windows.Graphics.Capture ships with Windows 10 1903 and later.
 use std::path::{Path, PathBuf};
 
 /// One captured frame, tightly packed BGRA rows.
@@ -67,12 +69,57 @@ pub fn write_png(frame: &Frame, path: &Path) -> Result<(), String> {
     writer.finish().map_err(|e| e.to_string())
 }
 
+/// Notices real controller use (not idle noise), at most every 250 ms.
+#[derive(Default)]
+pub struct Activity {
+    buttons: Option<[u8; 3]>,
+    checked: Option<std::time::Instant>,
+}
+
+impl Activity {
+    /// `usb` is the controller's USB input report as the game would get it.
+    pub fn used(&mut self, usb: &[u8; 64], now: std::time::Instant) -> bool {
+        let buttons = [usb[8], usb[9], usb[10]];
+        // The first report only sets the baseline (held buttons aren't use).
+        let changed = self.buttons.is_some_and(|b| b != buttons);
+        self.buttons = Some(buttons);
+        let stick = usb[1..5].iter().any(|v| v.abs_diff(128) > 48);
+        let trigger = usb[5] > 40 || usb[6] > 40;
+        if !(changed || stick || trigger) {
+            return false;
+        }
+        if self
+            .checked
+            .is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(250))
+        {
+            return false;
+        }
+        self.checked = Some(now);
+        true
+    }
+}
+
+/// The top-left `width` × `height` of a frame.
+pub fn crop(frame: &Frame, width: u32, height: u32) -> Frame {
+    let (w, h) = (width.min(frame.width), height.min(frame.height));
+    let mut bgra = Vec::with_capacity(w as usize * h as usize * 4);
+    for y in 0..h as usize {
+        let row = y * frame.width as usize * 4;
+        bgra.extend_from_slice(&frame.bgra[row..row + w as usize * 4]);
+    }
+    Frame {
+        width: w,
+        height: h,
+        bgra,
+    }
+}
+
 #[cfg(windows)]
 pub use platform::*;
 
 #[cfg(windows)]
 mod platform {
-    use super::{Frame, Target};
+    use super::{crop, Frame, Target};
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
     use windows::{
@@ -113,13 +160,128 @@ mod platform {
                 Shell::{
                     FOLDERID_Pictures, FOLDERID_Videos, SHGetKnownFolderPath, KNOWN_FOLDER_FLAG,
                 },
-                WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
+                WindowsAndMessaging::{
+                    GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IsWindow,
+                    IsWindowVisible,
+                },
             },
         },
     };
 
     fn err(context: &str, e: windows::core::Error) -> String {
         format!("{context}: {e}")
+    }
+
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+    static GAME: AtomicIsize = AtomicIsize::new(0);
+    static WHOLE_MONITOR: AtomicBool = AtomicBool::new(false);
+
+    /// Record and screenshot the whole monitor instead of the game's window.
+    pub fn set_whole_monitor(on: bool) {
+        WHOLE_MONITOR.store(on, Ordering::Relaxed);
+    }
+    pub fn whole_monitor() -> bool {
+        WHOLE_MONITOR.load(Ordering::Relaxed)
+    }
+
+    /// Executable name (without `.exe`) of the window's process; None for
+    /// Corda itself or when it can't be read.
+    fn process_name(window: isize) -> Option<String> {
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(HWND(window as _), Some(&mut pid));
+            if pid == 0 || pid == std::process::id() {
+                return None;
+            }
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buffer = [0u16; 1024];
+            let mut len = buffer.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buffer.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok();
+            let _ = CloseHandle(process);
+            ok.then(|| {
+                let path = PathBuf::from(String::from_utf16_lossy(&buffer[..len as usize]));
+                path.file_stem().map(|s| s.to_string_lossy().into_owned())
+            })
+            .flatten()
+        }
+    }
+
+    /// Could this window be a game: visible, of another program, and not the
+    /// desktop, the taskbar or File Explorer.
+    pub fn is_candidate(window: isize) -> bool {
+        unsafe {
+            let hwnd = HWND(window as _);
+            if window == 0 || !IsWindow(Some(hwnd)).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+                return false;
+            }
+            let mut class = [0u16; 64];
+            let n = GetClassNameW(hwnd, &mut class) as usize;
+            let class = String::from_utf16_lossy(&class[..n.min(class.len())]);
+            if matches!(
+                class.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) {
+                return false;
+            }
+        }
+        process_name(window).is_some_and(|name| !name.eq_ignore_ascii_case("explorer"))
+    }
+
+    /// The controller was just used: whatever is focused now is the game.
+    pub fn controller_used() {
+        let window = foreground();
+        if is_candidate(window) {
+            GAME.store(window, Ordering::Relaxed);
+        }
+    }
+
+    /// The game: the window last focused while using the controller, else the
+    /// focused window if it could be one. 0 when there is none.
+    pub fn game() -> isize {
+        let game = GAME.load(Ordering::Relaxed);
+        if game != 0 && unsafe { IsWindow(Some(HWND(game as _))).as_bool() } {
+            return game;
+        }
+        let window = foreground();
+        if is_candidate(window) {
+            window
+        } else {
+            0
+        }
+    }
+
+    /// The game, or the focused window when there is no game yet.
+    pub fn game_or_foreground() -> isize {
+        match game() {
+            0 => foreground(),
+            game => game,
+        }
+    }
+
+    pub fn window_item(window: isize) -> Result<GraphicsCaptureItem, String> {
+        unsafe {
+            let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
+                .map_err(|e| err("GraphicsCaptureItem factory", e))?;
+            interop
+                .CreateForWindow(HWND(window as _))
+                .map_err(|e| err("CreateForWindow", e))
+        }
+    }
+
+    /// What to capture for this window under the current setting.
+    pub fn item_for(window: isize) -> Result<GraphicsCaptureItem, String> {
+        // No game (the desktop, Corda itself): fall back to the whole monitor.
+        if whole_monitor() || !is_candidate(window) {
+            monitor_item(monitor_of(window))
+        } else {
+            window_item(window)
+        }
     }
 
     /// The window the player is looking at, read before the overlay appears.
@@ -129,32 +291,9 @@ mod platform {
 
     /// Executable name (without `.exe`) of the window's process, or "Desktop".
     pub fn target_for(window: isize) -> Target {
-        let game = unsafe {
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(HWND(window as _), Some(&mut pid));
-            let mut name = None;
-            if pid != 0 && pid != std::process::id() {
-                if let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                    let mut buffer = [0u16; 1024];
-                    let mut len = buffer.len() as u32;
-                    if QueryFullProcessImageNameW(
-                        process,
-                        PROCESS_NAME_WIN32,
-                        PWSTR(buffer.as_mut_ptr()),
-                        &mut len,
-                    )
-                    .is_ok()
-                    {
-                        let path = PathBuf::from(String::from_utf16_lossy(&buffer[..len as usize]));
-                        name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
-                    }
-                    let _ = CloseHandle(process);
-                }
-            }
-            match name.as_deref() {
-                None | Some("explorer") => "Desktop".to_owned(),
-                Some(n) => n.to_owned(),
-            }
+        let game = match process_name(window).as_deref() {
+            None | Some("explorer") => "Desktop".to_owned(),
+            Some(n) => n.to_owned(),
         };
         let t = unsafe { GetLocalTime() };
         Target {
@@ -293,10 +432,10 @@ mod platform {
         }
     }
 
-    /// Grabs one frame of the monitor that shows `window`.
+    /// Grabs one frame of the game's window (or its monitor, per the setting).
     pub fn grab(window: isize) -> Result<Frame, String> {
         let device = create_device()?;
-        let item = monitor_item(monitor_of(window))?;
+        let item = item_for(window)?;
         let size = item.Size().map_err(|e| err("Size", e))?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &device.winrt,
@@ -324,6 +463,7 @@ mod platform {
             }
             std::thread::sleep(Duration::from_millis(5));
         };
+        let content = frame.ContentSize().ok();
         let result = (|| unsafe {
             let surface = frame.Surface().map_err(|e| err("Surface", e))?;
             let access: IDirect3DDxgiInterfaceAccess = surface
@@ -331,7 +471,15 @@ mod platform {
                 .map_err(|e| err("IDirect3DDxgiInterfaceAccess", e))?;
             let texture: ID3D11Texture2D =
                 access.GetInterface().map_err(|e| err("GetInterface", e))?;
-            read_texture(&device, &texture)
+            let mut frame = read_texture(&device, &texture)?;
+            // A window's content can be smaller than the capture buffer.
+            if let Some(c) = content {
+                let (w, h) = (c.Width.max(1) as u32, c.Height.max(1) as u32);
+                if w < frame.width || h < frame.height {
+                    frame = crop(&frame, w.min(frame.width), h.min(frame.height));
+                }
+            }
+            Ok(frame)
         })();
         let _ = frame.Close();
         let _ = session.Close();
@@ -343,6 +491,34 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crop_keeps_the_top_left() {
+        let frame = Frame {
+            width: 3,
+            height: 2,
+            bgra: (0..24).collect(),
+        };
+        let c = crop(&frame, 2, 1);
+        assert_eq!((c.width, c.height), (2, 1));
+        assert_eq!(c.bgra, (0..8).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn activity_ignores_idle_and_is_throttled() {
+        let t = std::time::Instant::now();
+        let mut a = Activity::default();
+        let mut usb = [0u8; 64];
+        usb[1..5].fill(128);
+        usb[8] = 8;
+        assert!(!a.used(&usb, t)); // baseline
+        assert!(!a.used(&usb, t + std::time::Duration::from_millis(300)));
+        usb[9] = 0x20; // Options pressed
+        assert!(a.used(&usb, t + std::time::Duration::from_millis(310)));
+        usb[1] = 255;
+        assert!(!a.used(&usb, t + std::time::Duration::from_millis(400)));
+        assert!(a.used(&usb, t + std::time::Duration::from_millis(600)));
+    }
 
     #[test]
     fn names_are_safe_for_windows() {

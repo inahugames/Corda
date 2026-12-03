@@ -587,6 +587,7 @@ enum Id {
     ShareEnabled,
     Touchpad,
     PauseGame,
+    WholeScreen,
     Replay,
     Resolution,
     Folder,
@@ -972,6 +973,12 @@ fn capture_rows(c: &Config) -> Vec<Row> {
             "Presses Options for you; unpause yourself afterwards",
             c.share_pause_game,
         ),
+        toggle(
+            Id::WholeScreen,
+            "Record the whole screen",
+            "Off: only the game, never other windows or monitors",
+            c.share_whole_screen,
+        ),
         choice(
             Id::Replay,
             "Recent gameplay",
@@ -1095,6 +1102,7 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
         Id::ShareEnabled => n.share_enabled = !n.share_enabled,
         Id::Touchpad => n.share_touchpad_create = !n.share_touchpad_create,
         Id::PauseGame => n.share_pause_game = !n.share_pause_game,
+        Id::WholeScreen => n.share_whole_screen = !n.share_whole_screen,
         Id::Replay => {
             let current = if n.share_replay {
                 n.share_replay_minutes

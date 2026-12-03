@@ -62,6 +62,7 @@ Coming from OpenDS? On first start Corda copies your settings, your HidHide reco
 
 Opening the bar also presses Options so the game pauses; unpause it yourself when you're done (this can be turned off on the Captures page). The bar offers your latest capture (opens it), **Recent gameplay**, **Screenshot** and **Start/stop recording**. Create is hidden from games while capture is on; the left half of the touchpad can stand in for it if a game uses it as its map button (Captures page).
 
+- **Only the game is recorded.** Clips and screenshots capture the game's own window, so Discord, notifications or anything on your other monitor never end up in them. The game is whichever window was focused the last time you used the controller, so alt-tabbing away with the mouse doesn't change it. Turn on **Record the whole screen** on the Captures page to capture the full monitor instead.
 - **Screenshots** are saved as PNG in `Pictures\Corda`.
 - **Clips and recordings** are saved as MP4 (H.264 video, AAC audio with the PC's sound; Corda's own menu and notification sounds are left out where Windows supports it) in `Videos\Corda`. Both folders can be changed.
 - **Recent gameplay** keeps 1, 5 (default), 15, 30 or 60 minutes. Up to 15 minutes stays in memory; 30 and 60 minutes are kept in a temporary file on disk.

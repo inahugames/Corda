@@ -401,7 +401,7 @@ impl Overlay {
             return;
         }
         crate::sounds::ui(crate::sounds::Sound::OpenBar);
-        self.game = capture::foreground();
+        self.game = capture::game_or_foreground();
         self.place_on(self.game);
         self.open = true;
         self.generation += 1;
@@ -583,7 +583,7 @@ impl Overlay {
             }
             Event::Screenshot => {
                 crate::sounds::ui(crate::sounds::Sound::Screenshot);
-                let (hwnd, game) = (self.hwnd as isize, capture::foreground());
+                let (hwnd, game) = (self.hwnd as isize, capture::game_or_foreground());
                 if !self.open {
                     self.place_on(game);
                 }
