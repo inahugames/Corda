@@ -192,34 +192,189 @@ pub fn click(kind: u8) {
 
 /// Plays on the PC regardless of settings (previewing a choice).
 pub fn play_on_pc(sound: Sound) {
-    std::thread::spawn(move || {
-        let data = wav(&pcm(sound));
-        play_wav(data);
-    });
+    // Decoding a custom file the first time can take a moment.
+    std::thread::spawn(move || pc_mixer::play(pcm(sound)));
 }
 
-#[cfg(windows)]
-fn play_wav(data: Vec<u8>) {
-    use std::sync::OnceLock;
-    // PlaySound reads the buffer while it plays; keep the last one alive.
-    static CURRENT: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();
-    let slot = CURRENT.get_or_init(|| Mutex::new(Vec::new()));
-    if let Ok(mut current) = slot.lock() {
-        unsafe {
-            use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-            // Stop the previous sound before its buffer is freed.
-            let _ = PlaySoundW(windows::core::PCWSTR::null(), None, Default::default());
-            *current = data;
-            let _ = PlaySoundW(
-                windows::core::PCWSTR(current.as_ptr() as *const u16),
-                None,
-                SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
-            );
+/// One sound playing on the PC. Positions count interleaved samples.
+pub struct Voice {
+    pcm: Arc<Vec<i16>>,
+    pos: usize,
+    /// Frames left of a fade-out, once the voice is being dropped.
+    fade: Option<usize>,
+}
+
+/// Most PC sounds heard at once; past this the oldest fades out.
+pub const MAX_VOICES: usize = 8;
+/// Fade-out length for a dropped voice (10 ms), so it never clicks.
+pub const FADE_FRAMES: usize = RATE as usize / 100;
+
+/// Adds a voice, fading out the oldest when too many are playing.
+pub fn add_voice(voices: &mut Vec<Voice>, pcm: Arc<Vec<i16>>) {
+    if voices.iter().filter(|v| v.fade.is_none()).count() >= MAX_VOICES {
+        if let Some(oldest) = voices.iter_mut().find(|v| v.fade.is_none()) {
+            oldest.fade = Some(FADE_FRAMES);
         }
+    }
+    voices.push(Voice { pcm, pos: 0, fade: None });
+}
+
+/// Mixes the voices into interleaved stereo `out` (overwriting it) and drops
+/// finished ones. Returns true if anything was playing.
+pub fn mix_voices(out: &mut [i16], voices: &mut Vec<Voice>) -> bool {
+    let mut acc = vec![0i32; out.len()];
+    let active = !voices.is_empty();
+    for v in voices.iter_mut() {
+        for frame in acc.chunks_exact_mut(2) {
+            if v.pos + 1 >= v.pcm.len() || v.fade == Some(0) {
+                v.pos = v.pcm.len();
+                break;
+            }
+            let gain = match v.fade.as_mut() {
+                Some(left) => {
+                    *left -= 1;
+                    *left as f32 / FADE_FRAMES as f32
+                }
+                None => 1.,
+            };
+            frame[0] += (v.pcm[v.pos] as f32 * gain) as i32;
+            frame[1] += (v.pcm[v.pos + 1] as f32 * gain) as i32;
+            v.pos += 2;
+        }
+    }
+    voices.retain(|v| v.pos + 1 < v.pcm.len() && v.fade != Some(0));
+    for (o, a) in out.iter_mut().zip(acc) {
+        *o = a.clamp(-32768, 32767) as i16;
+    }
+    active
+}
+
+/// A small mixer on the default playback device, so quick clicks layer
+/// instead of cutting each other off. Idle for 2 s, it releases the device
+/// (and picks up the current default device next time).
+#[cfg(windows)]
+mod pc_mixer {
+    use super::*;
+    use std::sync::{Condvar, Once};
+    static VOICES: Mutex<Vec<Voice>> = Mutex::new(Vec::new());
+    static WAKE: Condvar = Condvar::new();
+    static START: Once = Once::new();
+
+    pub fn play(pcm: Arc<Vec<i16>>) {
+        START.call_once(|| {
+            let _ = std::thread::Builder::new()
+                .name("corda-sounds".into())
+                .spawn(run);
+        });
+        if let Ok(mut v) = VOICES.lock() {
+            add_voice(&mut v, pcm);
+        }
+        WAKE.notify_one();
+    }
+
+    fn run() {
+        loop {
+            {
+                let Ok(mut v) = VOICES.lock() else { return };
+                while v.is_empty() {
+                    v = match WAKE.wait(v) {
+                        Ok(v) => v,
+                        Err(_) => return,
+                    };
+                }
+            }
+            if let Err(e) = unsafe { stream() } {
+                crate::logging::record(&format!("Sounds: {e}"));
+                if let Ok(mut v) = VOICES.lock() {
+                    v.clear();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+        }
+    }
+
+    unsafe fn stream() -> Result<(), String> {
+        use windows::Win32::{
+            Foundation::CloseHandle,
+            Media::Audio::*,
+            System::{
+                Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
+                Threading::{CreateEventW, WaitForSingleObject},
+            },
+        };
+        let err = |what: &'static str| move |e: windows::core::Error| format!("{what}: {e}");
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(err("devices"))?;
+        let device = enumerator
+            .GetDefaultAudioEndpoint(eRender, eConsole)
+            .map_err(err("default device"))?;
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(err("activate"))?;
+        let format = WAVEFORMATEX {
+            wFormatTag: 1,
+            nChannels: 2,
+            nSamplesPerSec: RATE,
+            nAvgBytesPerSec: RATE * 4,
+            nBlockAlign: 4,
+            wBitsPerSample: 16,
+            cbSize: 0,
+        };
+        client
+            .Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+                    | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                    | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                0,
+                0,
+                &format,
+                None,
+            )
+            .map_err(err("initialize"))?;
+        let event = CreateEventW(None, false, false, None).map_err(err("event"))?;
+        let result = (|| -> Result<(), String> {
+            client.SetEventHandle(event).map_err(err("event"))?;
+            let size = client.GetBufferSize().map_err(err("buffer size"))?;
+            let render: IAudioRenderClient = client.GetService().map_err(err("render"))?;
+            client.Start().map_err(err("start"))?;
+            let mut idle = 0u32;
+            loop {
+                WaitForSingleObject(event, 200);
+                let padding = client.GetCurrentPadding().map_err(err("padding"))?;
+                let frames = size.saturating_sub(padding);
+                if frames == 0 {
+                    continue;
+                }
+                let data = render.GetBuffer(frames).map_err(err("buffer"))?;
+                let out = std::slice::from_raw_parts_mut(data as *mut i16, frames as usize * 2);
+                let active = match VOICES.lock() {
+                    Ok(mut v) => mix_voices(out, &mut v),
+                    Err(_) => {
+                        out.fill(0);
+                        false
+                    }
+                };
+                render.ReleaseBuffer(frames, 0).map_err(err("release"))?;
+                if active {
+                    idle = 0;
+                } else {
+                    idle += frames;
+                    if idle > RATE * 2 {
+                        break;
+                    }
+                }
+            }
+            let _ = client.Stop();
+            Ok(())
+        })();
+        let _ = CloseHandle(event);
+        result
     }
 }
 #[cfg(not(windows))]
-fn play_wav(_data: Vec<u8>) {}
+mod pc_mixer {
+    pub fn play(_pcm: std::sync::Arc<Vec<i16>>) {}
+}
 
 /// Queues a sound for the controller's speaker, if controller sounds are on.
 pub fn controller(sound: Sound) {
@@ -352,6 +507,34 @@ pub fn decode(_path: &std::path::Path) -> Result<Vec<i16>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voices_layer_and_finish() {
+        let mut voices = Vec::new();
+        add_voice(&mut voices, Arc::new(vec![1000; 8]));
+        add_voice(&mut voices, Arc::new(vec![500; 4]));
+        let mut out = vec![0i16; 6];
+        assert!(mix_voices(&mut out, &mut voices));
+        assert_eq!(out, vec![1500, 1500, 1500, 1500, 1000, 1000]);
+        assert_eq!(voices.len(), 1);
+        let mut out = vec![0i16; 6];
+        mix_voices(&mut out, &mut voices);
+        assert_eq!(out, vec![1000, 1000, 0, 0, 0, 0]);
+        assert!(voices.is_empty());
+        assert!(!mix_voices(&mut out, &mut voices));
+    }
+
+    #[test]
+    fn too_many_voices_fade_the_oldest() {
+        let mut voices = Vec::new();
+        for _ in 0..=MAX_VOICES {
+            add_voice(&mut voices, Arc::new(vec![1000; 48_000]));
+        }
+        assert_eq!(voices[0].fade, Some(FADE_FRAMES));
+        let mut out = vec![0i16; FADE_FRAMES * 2 + 2];
+        mix_voices(&mut out, &mut voices);
+        assert_eq!(voices.len(), MAX_VOICES);
+    }
 
     #[test]
     fn defaults_are_short_and_quiet() {
