@@ -1271,7 +1271,11 @@ fn ago(t: SystemTime) -> String {
 
 pub(crate) fn play(kind: u8) {
     use crate::sounds::Sound;
-    crate::sounds::play_on_pc(if kind == 0 { Sound::Navigate } else { Sound::Select });
+    crate::sounds::play_on_pc(if kind == 0 {
+        Sound::Navigate
+    } else {
+        Sound::Select
+    });
 }
 
 // ---------------------------------------------------------------- window
@@ -2406,8 +2410,8 @@ impl Ui {
         };
         // Rows scroll inside this band, between the title and the hints.
         let (top, bottom) = (LIST_TOP, LIST_BOTTOM);
-        let content = rows.len() as f32 * step - (step - height)
-            + if note.is_empty() { 0. } else { 66. };
+        let content =
+            rows.len() as f32 * step - (step - height) + if note.is_empty() { 0. } else { 66. };
         let max = (content - (bottom - top)).max(0.);
         let page = Some((self.screen, self.section));
         if self.scroll_page.get() != page {
@@ -2433,7 +2437,8 @@ impl Ui {
         self.max_scroll.set(max);
         // Room for the focus glow, which reaches 18 px past a row.
         let clip = rect(400., top - 20., 1240., bottom + 4.);
-        g.t().PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
+        g.t()
+            .PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
         let first_hit = hits.len();
         let mut y = top - scroll;
         for (i, row) in rows.iter().enumerate() {
@@ -2464,7 +2469,11 @@ impl Ui {
             let thumb = (track * track / content).max(40.);
             let pos = top + (track - thumb) * scroll / max;
             g.fill(rect(1204., top, 1208., bottom), 2., rgba(1., 1., 1., 0.06));
-            g.fill(rect(1204., pos, 1208., pos + thumb), 2., rgba(1., 1., 1., 0.30));
+            g.fill(
+                rect(1204., pos, 1208., pos + thumb),
+                2.,
+                rgba(1., 1., 1., 0.30),
+            );
         }
         let mut hints: Vec<(Icon, &str)> = Vec::new();
         if self.in_rows {

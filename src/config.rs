@@ -365,9 +365,9 @@ impl Config {
                 continue;
             }
             if line.starts_with('[') {
-                section_ok =
-                    line.eq_ignore_ascii_case("[ds5]") || line.eq_ignore_ascii_case("[corda]")
-                        || line.eq_ignore_ascii_case("[opends]");
+                section_ok = line.eq_ignore_ascii_case("[ds5]")
+                    || line.eq_ignore_ascii_case("[corda]")
+                    || line.eq_ignore_ascii_case("[opends]");
                 continue;
             }
             if !section_ok {
@@ -685,10 +685,8 @@ mod tests {
     }
     #[test]
     fn dependency_directories_round_trip_reset_and_reject_ini_injection() {
-        let path = std::env::temp_dir().join(format!(
-            "corda-directory-config-{}.ini",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("corda-directory-config-{}.ini", std::process::id()));
         let mut cfg = Config {
             usbip_directory: r"D:\软件 空格\USB=ip".into(),
             hidhide_directory: r"D:\软件\HidHide".into(),
@@ -796,10 +794,8 @@ mod tests {
         assert_eq!(crate::audio_thread::audio_state(&game, &cfg, true).0[4], 0);
         cfg.headphone_volume_override = true;
         cfg.headphone_override_volume = 96;
-        let path = std::env::temp_dir().join(format!(
-            "corda-volume-migration-{}.ini",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("corda-volume-migration-{}.ini", std::process::id()));
         cfg.save(&path).unwrap();
         let mut saved = Config::load(&path).unwrap();
         std::fs::remove_file(path).unwrap();

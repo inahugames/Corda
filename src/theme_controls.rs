@@ -1200,9 +1200,7 @@ pub unsafe fn parent_message(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) -> Opt
     if msg == WM_MEASUREITEM && l != 0 {
         let m = &mut *(l as *mut MEASUREITEMSTRUCT);
         if m.CtlType == ODT_COMBOBOX
-            || (m.CtlType == ODT_LISTBOX
-                && class(hwnd) == "cordacommandsettings"
-                && m.CtlID == 201)
+            || (m.CtlType == ODT_LISTBOX && class(hwnd) == "cordacommandsettings" && m.CtlID == 201)
         {
             m.itemHeight = crate::gui_theme::px(22, crate::gui_theme::window_dpi(hwnd)) as u32;
             return Some(1);

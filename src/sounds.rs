@@ -187,7 +187,11 @@ pub fn ui(sound: Sound) {
 
 /// Menu clicks in the main window and the capture bar: 0 = move, 1 = select.
 pub fn click(kind: u8) {
-    ui(if kind == 0 { Sound::Navigate } else { Sound::Select });
+    ui(if kind == 0 {
+        Sound::Navigate
+    } else {
+        Sound::Select
+    });
 }
 
 /// Plays on the PC regardless of settings (previewing a choice).
@@ -216,7 +220,11 @@ pub fn add_voice(voices: &mut Vec<Voice>, pcm: Arc<Vec<i16>>) {
             oldest.fade = Some(FADE_FRAMES);
         }
     }
-    voices.push(Voice { pcm, pos: 0, fade: None });
+    voices.push(Voice {
+        pcm,
+        pos: 0,
+        fade: None,
+    });
 }
 
 /// Mixes the voices into interleaved stereo `out` (overwriting it) and drops

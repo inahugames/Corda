@@ -82,7 +82,10 @@ mod tests {
         std::fs::write(old.join("hidhide-state.txt"), "j").unwrap();
         std::fs::write(old.join("locales/de.ftl"), "x").unwrap();
         migrate_folder(&old, &new).unwrap();
-        assert_eq!(std::fs::read_to_string(new.join("corda.ini")).unwrap(), "[opends]\nport=1\n");
+        assert_eq!(
+            std::fs::read_to_string(new.join("corda.ini")).unwrap(),
+            "[opends]\nport=1\n"
+        );
         assert!(new.join("hidhide-state.txt").is_file());
         assert!(new.join("locales/de.ftl").is_file());
         let _ = std::fs::remove_dir_all(root);

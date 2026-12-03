@@ -281,10 +281,8 @@ mod tests {
     #[test]
     fn file_filter_is_independent_and_flushes_held_state_at_stop() {
         for minimum in [0., 16.67] {
-            let path = std::env::temp_dir().join(format!(
-                "corda-filter-{}-{minimum}.csv",
-                std::process::id()
-            ));
+            let path = std::env::temp_dir()
+                .join(format!("corda-filter-{}-{minimum}.csv", std::process::id()));
             let file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
