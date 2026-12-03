@@ -1861,3 +1861,72 @@ mod loopback_probe2 {
     #[test] #[ignore] fn p2() { unsafe { run(2) } }
     #[test] #[ignore] fn p3() { unsafe { run(3) } }
 }
+
+#[cfg(test)]
+static PROBE_DONE: AtomicBool = AtomicBool::new(false);
+#[cfg(test)]
+#[windows::core::implement(IActivateAudioInterfaceCompletionHandler)]
+struct ProbeFlag;
+#[cfg(test)]
+impl IActivateAudioInterfaceCompletionHandler_Impl for ProbeFlag_Impl {
+    fn ActivateCompleted(&self, _o: windows::core::Ref<IActivateAudioInterfaceAsyncOperation>) -> windows::core::Result<()> {
+        PROBE_DONE.store(true, Ordering::Release);
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod loopback_probe3 {
+    use super::*;
+    unsafe fn run(heap_blob: bool, flag_handler: bool, include: bool) {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let params = AUDIOCLIENT_ACTIVATION_PARAMS {
+            ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+            Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+                ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                    TargetProcessId: std::process::id(),
+                    ProcessLoopbackMode: if include { PROCESS_LOOPBACK_MODE(0) } else { PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE },
+                },
+            },
+        };
+        let size = std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>();
+        let data: *mut u8 = if heap_blob {
+            let p = windows::Win32::System::Com::CoTaskMemAlloc(size) as *mut u8;
+            std::ptr::copy_nonoverlapping(&params as *const _ as *const u8, p, size);
+            p
+        } else {
+            &params as *const _ as *mut u8
+        };
+        let mut prop = PROPVARIANT::default();
+        {
+            let inner = &mut *prop.Anonymous.Anonymous;
+            inner.vt = VT_BLOB;
+            inner.Anonymous.blob = BLOB { cbSize: size as u32, pBlobData: data };
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handler: IActivateAudioInterfaceCompletionHandler = if flag_handler { ProbeFlag.into() } else { Activated(tx).into() };
+        let op = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some(&prop as *const PROPVARIANT), &handler);
+        eprintln!("p: called {:?}", op.as_ref().err());
+        if flag_handler {
+            for _ in 0..100 { if PROBE_DONE.load(Ordering::Acquire) { break; } std::thread::sleep(Duration::from_millis(50)); }
+            eprintln!("p: completed {}", PROBE_DONE.load(Ordering::Acquire));
+        } else {
+            eprintln!("p: completed {:?}", rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        eprintln!("p: before drops");
+        drop(op);
+        eprintln!("p: op dropped");
+        drop(handler);
+        eprintln!("p: handler dropped");
+        drop(rx);
+        eprintln!("p: rx dropped");
+        let v: Vec<u8> = vec![1; 1 << 20];
+        drop(v);
+        eprintln!("p: heap ok");
+    }
+    #[test] #[ignore] fn v_stack_sender() { unsafe { run(false, false, false) } }
+    #[test] #[ignore] fn v_heap_sender() { unsafe { run(true, false, false) } }
+    #[test] #[ignore] fn v_stack_flag() { unsafe { run(false, true, false) } }
+    #[test] #[ignore] fn v_heap_flag() { unsafe { run(true, true, false) } }
+    #[test] #[ignore] fn v_stack_sender_include() { unsafe { run(false, false, true) } }
+}

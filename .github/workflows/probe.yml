@@ -18,7 +18,7 @@ jobs:
       - name: probes
         shell: pwsh
         run: |
-          foreach ($t in 'loopback_probe2::p1','loopback_probe2::p2','loopback_probe2::p3') {
+          foreach ($t in 'loopback_probe3::v_stack_sender','loopback_probe3::v_heap_sender','loopback_probe3::v_stack_flag','loopback_probe3::v_heap_flag','loopback_probe3::v_stack_sender_include') {
             Write-Host "===== $t"
             cargo test --locked --bin corda -- --ignored --exact --nocapture "replay::$t" 2>&1 | Select-String -Pattern 'p: |exit code|test result|panicked' | ForEach-Object { Write-Host $_ }
           }
