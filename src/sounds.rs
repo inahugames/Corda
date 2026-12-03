@@ -1,0 +1,345 @@
+//! Short notification sounds.
+//!
+//! "Bridge started" and "Low battery" play on the controller's speaker (mixed
+//! into the audio sent to it); the capture bar's sounds play on the PC. Each
+//! sound has a quiet built-in default and can be replaced by any audio file
+//! Windows can decode (WAV, MP3, M4A, WMA, FLAC…).
+use std::{
+    collections::{HashMap, VecDeque},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::SystemTime,
+};
+
+pub const RATE: u32 = 48_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sound {
+    BridgeStarted,
+    LowBattery,
+    OpenBar,
+    Screenshot,
+}
+pub const ALL: [Sound; 4] = [
+    Sound::BridgeStarted,
+    Sound::LowBattery,
+    Sound::OpenBar,
+    Sound::Screenshot,
+];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Settings {
+    /// Capture bar and main window sounds on the PC.
+    pub interface: bool,
+    /// Bridge started / low battery on the controller speaker.
+    pub controller: bool,
+    /// Custom files, by `Sound` order; empty = built-in.
+    pub files: [String; 4],
+}
+
+static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
+/// Stereo frames waiting to be mixed into the controller's speaker stream.
+static CONTROLLER_QUEUE: Mutex<VecDeque<(i16, i16)>> = Mutex::new(VecDeque::new());
+type Cache = HashMap<String, (Option<SystemTime>, Arc<Vec<i16>>)>;
+static DECODED: Mutex<Option<Cache>> = Mutex::new(None);
+
+pub fn configure(settings: Settings) {
+    if let Ok(mut s) = SETTINGS.lock() {
+        *s = Some(settings);
+    }
+}
+fn settings() -> Settings {
+    SETTINGS
+        .lock()
+        .ok()
+        .and_then(|s| s.clone())
+        .unwrap_or(Settings {
+            interface: true,
+            controller: true,
+            files: Default::default(),
+        })
+}
+pub fn index(sound: Sound) -> usize {
+    ALL.iter().position(|s| *s == sound).unwrap_or(0)
+}
+
+/// Quiet, short default sounds: soft sine tones with a fast attack and a
+/// gentle decay. Interleaved stereo at 48 kHz.
+pub fn builtin(sound: Sound) -> Vec<i16> {
+    // (start s, frequency Hz, length s, level 0..1)
+    let notes: &[(f32, f32, f32, f32)] = match sound {
+        Sound::BridgeStarted => &[(0.0, 784.0, 0.22, 0.16), (0.11, 1174.7, 0.30, 0.13)],
+        Sound::LowBattery => &[(0.0, 659.3, 0.18, 0.14), (0.16, 523.3, 0.26, 0.13)],
+        Sound::OpenBar => &[(0.0, 987.8, 0.12, 0.08)],
+        Sound::Screenshot => &[(0.0, 1760.0, 0.035, 0.08), (0.05, 1318.5, 0.05, 0.07)],
+    };
+    let total = notes
+        .iter()
+        .map(|(start, _, len, _)| start + len)
+        .fold(0f32, f32::max);
+    let frames = (total * RATE as f32) as usize + 1;
+    let mut mono = vec![0f32; frames];
+    for &(start, freq, len, level) in notes {
+        let first = (start * RATE as f32) as usize;
+        let count = (len * RATE as f32) as usize;
+        for i in 0..count {
+            let t = i as f32 / RATE as f32;
+            let attack = (t / 0.008).min(1.);
+            let release = ((len - t) / 0.03).clamp(0., 1.);
+            let decay = (-t * 9.).exp();
+            let v = (t * freq * std::f32::consts::TAU).sin() * attack * release * decay * level;
+            if let Some(s) = mono.get_mut(first + i) {
+                *s += v;
+            }
+        }
+    }
+    mono.iter()
+        .flat_map(|v| {
+            let s = (v.clamp(-1., 1.) * 32767.) as i16;
+            [s, s]
+        })
+        .collect()
+}
+
+/// The sound to play: the custom file if set and readable, else the default.
+pub fn pcm(sound: Sound) -> Arc<Vec<i16>> {
+    let file = settings().files[index(sound)].trim().to_string();
+    if !file.is_empty() {
+        let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        if let Ok(mut cache) = DECODED.lock() {
+            let cache = cache.get_or_insert_with(HashMap::new);
+            if let Some((when, pcm)) = cache.get(&file) {
+                if *when == modified {
+                    return pcm.clone();
+                }
+            }
+            match decode(&PathBuf::from(&file)) {
+                Ok(pcm) => {
+                    let pcm = Arc::new(pcm);
+                    cache.insert(file, (modified, pcm.clone()));
+                    return pcm;
+                }
+                Err(e) => crate::logging::record(&format!("Sounds: {file}: {e}")),
+            }
+        }
+    }
+    Arc::new(builtin(sound))
+}
+
+/// RIFF/WAVE bytes for interleaved stereo 16-bit PCM at 48 kHz.
+pub fn wav(pcm: &[i16]) -> Vec<u8> {
+    let bytes = (pcm.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + bytes as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + bytes).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&RATE.to_le_bytes());
+    out.extend_from_slice(&(RATE * 4).to_le_bytes());
+    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&bytes.to_le_bytes());
+    for s in pcm {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out
+}
+
+/// Plays on the PC (capture bar sounds), if interface sounds are on.
+pub fn ui(sound: Sound) {
+    if settings().interface {
+        play_on_pc(sound);
+    }
+}
+
+/// The main window's soft navigation clicks, also used by the capture bar.
+pub fn click(kind: u8) {
+    if settings().interface {
+        #[cfg(windows)]
+        crate::console_ui::play(kind);
+        #[cfg(not(windows))]
+        let _ = kind;
+    }
+}
+
+/// Plays on the PC regardless of settings (previewing a choice).
+pub fn play_on_pc(sound: Sound) {
+    std::thread::spawn(move || {
+        let data = wav(&pcm(sound));
+        play_wav(data);
+    });
+}
+
+#[cfg(windows)]
+fn play_wav(data: Vec<u8>) {
+    use std::sync::OnceLock;
+    // PlaySound reads the buffer while it plays; keep the last one alive.
+    static CURRENT: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();
+    let slot = CURRENT.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(mut current) = slot.lock() {
+        *current = data;
+        unsafe {
+            use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+            let _ = PlaySoundW(
+                windows::core::PCWSTR(current.as_ptr() as *const u16),
+                None,
+                SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+            );
+        }
+    }
+}
+#[cfg(not(windows))]
+fn play_wav(_data: Vec<u8>) {}
+
+/// Queues a sound for the controller's speaker, if controller sounds are on.
+pub fn controller(sound: Sound) {
+    if settings().controller {
+        queue_for_controller(&pcm(sound));
+    }
+}
+
+pub fn queue_for_controller(pcm: &[i16]) {
+    if let Ok(mut q) = CONTROLLER_QUEUE.lock() {
+        // Never pile up more than ~3 s.
+        if q.len() > RATE as usize * 3 {
+            return;
+        }
+        q.extend(pcm.chunks_exact(2).map(|p| (p[0], p[1])));
+    }
+}
+
+/// Mixes queued sound into one 4-channel speaker block (front pair = channels
+/// 0 and 1). `has_game` says whether the block already holds game audio.
+/// Returns true if anything was mixed in.
+pub fn mix_into(block: &mut [i16], has_game: bool) -> bool {
+    let Ok(mut q) = CONTROLLER_QUEUE.try_lock() else {
+        return false;
+    };
+    if q.is_empty() {
+        return false;
+    }
+    if !has_game {
+        block.fill(0);
+    }
+    for frame in block.chunks_exact_mut(4) {
+        let Some((l, r)) = q.pop_front() else { break };
+        frame[0] = frame[0].saturating_add(l);
+        frame[1] = frame[1].saturating_add(r);
+    }
+    true
+}
+
+/// Decodes an audio file with Media Foundation to 48 kHz stereo 16-bit.
+#[cfg(windows)]
+pub fn decode(path: &std::path::Path) -> Result<Vec<i16>, String> {
+    use windows::{core::PCWSTR, Win32::Media::MediaFoundation::*};
+    let err = |what: &'static str| move |e: windows::core::Error| format!("{what}: {e}");
+    unsafe {
+        let _ = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let reader =
+            MFCreateSourceReaderFromURL(PCWSTR(wide.as_ptr()), None).map_err(err("open"))?;
+        let stream = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+        let wanted = MFCreateMediaType().map_err(err("MFCreateMediaType"))?;
+        wanted
+            .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+            .map_err(err("type"))?;
+        wanted
+            .SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)
+            .map_err(err("type"))?;
+        wanted
+            .SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)
+            .map_err(err("type"))?;
+        reader
+            .SetCurrentMediaType(stream, None, &wanted)
+            .map_err(err("this file cannot be decoded"))?;
+        let actual = reader.GetCurrentMediaType(stream).map_err(err("format"))?;
+        let rate = actual
+            .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
+            .unwrap_or(RATE);
+        let channels = actual.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(2) as usize;
+        let mut converter = crate::replay_store::Converter::new(rate, channels, false);
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            let mut flags = 0u32;
+            let mut sample = None;
+            reader
+                .ReadSample(stream, 0, None, Some(&mut flags), None, Some(&mut sample))
+                .map_err(err("read"))?;
+            if let Some(sample) = sample {
+                let buffer = sample.ConvertToContiguousBuffer().map_err(err("buffer"))?;
+                let mut data = std::ptr::null_mut();
+                let mut len = 0u32;
+                buffer
+                    .Lock(&mut data, None, Some(&mut len))
+                    .map_err(err("lock"))?;
+                let bytes = std::slice::from_raw_parts(data, len as usize);
+                out.extend(converter.convert(bytes));
+                let _ = buffer.Unlock();
+            }
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                break;
+            }
+            // Notification sounds are short; stop at 5 seconds.
+            if out.len() > RATE as usize * 4 * 5 {
+                break;
+            }
+        }
+        if out.is_empty() {
+            return Err("the file has no sound".into());
+        }
+        Ok(out
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .collect())
+    }
+}
+#[cfg(not(windows))]
+pub fn decode(_path: &std::path::Path) -> Result<Vec<i16>, String> {
+    Err("not supported".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_short_and_quiet() {
+        for sound in ALL {
+            let pcm = builtin(sound);
+            let seconds = pcm.len() as f32 / 2. / RATE as f32;
+            let peak = pcm.iter().map(|s| s.unsigned_abs()).max().unwrap();
+            assert!(seconds > 0.05 && seconds < 0.5, "{sound:?} {seconds}");
+            assert!(peak < (0.3 * 32767.) as u16, "{sound:?} {peak}");
+        }
+    }
+
+    #[test]
+    fn mixing_fills_silence_and_adds_to_game_audio() {
+        queue_for_controller(&[1000, 2000, 3000, 4000]);
+        let mut block = vec![7i16; 4 * 3];
+        assert!(mix_into(&mut block, false));
+        assert_eq!(&block[..8], &[1000, 2000, 0, 0, 3000, 4000, 0, 0]);
+        assert!(!mix_into(&mut block, true));
+        queue_for_controller(&[100, 100]);
+        let mut block = vec![50i16; 4];
+        assert!(mix_into(&mut block, true));
+        assert_eq!(block, vec![150, 150, 50, 50]);
+    }
+
+    #[test]
+    fn wav_header_matches_data() {
+        let w = wav(&[1, 2, 3, 4]);
+        assert_eq!(&w[..4], b"RIFF");
+        assert_eq!(u32::from_le_bytes(w[40..44].try_into().unwrap()), 8);
+        assert_eq!(w.len(), 52);
+    }
+}

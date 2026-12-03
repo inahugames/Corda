@@ -912,6 +912,7 @@ impl App {
         let notify = alert.update(snapshot.session, view, threshold);
         self.battery_alert.set(alert);
         if notify && !self.smoke {
+            crate::sounds::controller(crate::sounds::Sound::LowBattery);
             self.tray.show(
                 &view.tooltip(),
                 Some(tray_title(crate::tr!(gui_battery_low))),
@@ -2063,6 +2064,7 @@ impl App {
         self.saved_login.set(startup);
         *self.config.borrow_mut() = c.clone();
         // Capture settings apply right away, even while bridging.
+        crate::sounds::configure(c.sound_settings());
         crate::share::configure(c.share_settings());
         crate::replay::configure(c.replay_settings());
         self.refresh_save_button();
@@ -2517,6 +2519,7 @@ impl App {
         *self.config.borrow_mut() = c.clone();
         crate::share::configure(c.share_settings());
         crate::replay::configure(c.replay_settings());
+        crate::sounds::configure(c.sound_settings());
         self.sync_form(&c);
         self.refresh_save_button();
         Ok(())
@@ -3638,6 +3641,37 @@ impl crate::console_ui::Host for ConsoleHost {
             Ok(folder) => folder,
             Err(e) => {
                 app.error(e);
+                None
+            }
+        }
+    }
+    fn choose_sound(&self, current: &str) -> Option<String> {
+        let app = self.0.upgrade()?;
+        let mut dialog = nwg::FileDialog::default();
+        let mut builder = nwg::FileDialog::builder()
+            .title("Choose a sound")
+            .action(nwg::FileDialogAction::Open)
+            .filters("Audio(*.wav;*.mp3;*.m4a;*.wma;*.aac;*.flac;*.ogg)|Any (*.*)");
+        if let Some(dir) = std::path::Path::new(current.trim()).parent() {
+            if dir.is_dir() {
+                builder = builder.default_folder(dir.to_string_lossy().as_ref());
+            }
+        }
+        if let Err(e) = builder.build(&mut dialog) {
+            app.error(e.to_string());
+            return None;
+        }
+        // The picker runs a nested message loop; hold no RefCell borrows.
+        if !dialog.run(Some(&app.window)) {
+            return None;
+        }
+        let file = dialog.get_selected_item().ok()?;
+        let path = file.to_string_lossy().into_owned();
+        // Check it decodes before accepting it.
+        match crate::sounds::decode(std::path::Path::new(&path)) {
+            Ok(_) => Some(path),
+            Err(e) => {
+                app.error(format!("This sound cannot be used: {e}"));
                 None
             }
         }

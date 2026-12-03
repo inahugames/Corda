@@ -400,6 +400,7 @@ impl Overlay {
         if self.open {
             return;
         }
+        crate::sounds::ui(crate::sounds::Sound::OpenBar);
         self.game = capture::foreground();
         self.place_on(self.game);
         self.open = true;
@@ -477,6 +478,7 @@ impl Overlay {
         }
         match ITEMS[self.selected - 1].0 {
             Action::Screenshot => {
+                crate::sounds::ui(crate::sounds::Sound::Screenshot);
                 match self.frame.clone() {
                     Some(Ok(frame)) => save_frame(self.hwnd as isize, self.game, frame),
                     Some(Err(e)) => self.notify(Action::Screenshot, "Screenshot failed", e),
@@ -549,6 +551,7 @@ impl Overlay {
                 self.render();
             }
             Event::Up | Event::Down if self.menu.is_some() => {
+                crate::sounds::click(0);
                 if let Some((choices, index)) = self.menu.as_mut() {
                     *index = if event == Event::Up {
                         index.saturating_sub(1)
@@ -574,6 +577,7 @@ impl Overlay {
                 }
             }
             Event::Screenshot => {
+                crate::sounds::ui(crate::sounds::Sound::Screenshot);
                 let (hwnd, game) = (self.hwnd as isize, capture::foreground());
                 if !self.open {
                     self.place_on(game);
@@ -584,10 +588,16 @@ impl Overlay {
                 });
             }
             Event::Left if self.open => {
+                if self.selected > 0 {
+                    crate::sounds::click(0);
+                }
                 self.selected = self.selected.saturating_sub(1);
                 self.render();
             }
             Event::Right if self.open => {
+                if self.selected < ITEMS.len() {
+                    crate::sounds::click(0);
+                }
                 self.selected = (self.selected + 1).min(ITEMS.len());
                 self.render();
             }

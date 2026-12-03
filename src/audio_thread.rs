@@ -751,10 +751,14 @@ fn spawn_with_sink<S: OutputSink>(
                     }
                 }
                 let consume = warmup == 0 || classic_test;
-                let pcm = (consume
+                let mut has_pcm = consume
                     && (std::mem::take(&mut pending_pcm)
-                        || session.pcm.read_into(generation, &mut pcm_block)))
-                .then_some(&pcm_block[..]);
+                        || session.pcm.read_into(generation, &mut pcm_block));
+                // OpenDS's own notification sounds share the speaker stream.
+                if consume && crate::sounds::mix_into(&mut pcm_block, has_pcm) {
+                    has_pcm = true;
+                }
+                let pcm = has_pcm.then_some(&pcm_block[..]);
                 let native = (consume
                     && (std::mem::take(&mut pending_haptics)
                         || session.haptics.read_into(generation, &mut haptic_block)))

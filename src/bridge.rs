@@ -870,6 +870,7 @@ fn run_session(
         crate::i18n::MessageId::bridge_bridge_connected_input_output_and_audio_are,
         crate::tr!(bridge_bridge_connected_input_output_and_audio_are),
     );
+    crate::sounds::controller(crate::sounds::Sound::BridgeStarted);
     let mut last_valid = Instant::now();
     let mut last_stats = Instant::now();
     #[cfg(all(feature = "hid-drop-experiment", feature = "feedback-timing-trace"))]

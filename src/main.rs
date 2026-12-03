@@ -56,6 +56,7 @@ mod share;
 mod share_overlay;
 mod shortcuts;
 mod shutdown;
+mod sounds;
 mod startup;
 mod theme_controls;
 mod theme_dialog;
@@ -229,6 +230,7 @@ fn cli() -> Result<(), String> {
     }
     let path = config::Config::path();
     let cfg = config::Config::load(&path)?;
+    sounds::configure(cfg.sound_settings());
     share_overlay::start();
     replay::start(cfg.replay_settings());
     if command == "gui" || command == "tray" {

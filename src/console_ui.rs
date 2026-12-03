@@ -57,6 +57,7 @@ pub trait Host {
     fn start_with_windows(&self) -> bool;
     fn set_start_with_windows(&self, on: bool) -> Result<(), String>;
     fn choose_folder(&self, current: &str) -> Option<String>;
+    fn choose_sound(&self, current: &str) -> Option<String>;
     fn error(&self, message: String);
 }
 
@@ -590,6 +591,9 @@ enum Id {
     CloseAction,
     Fullscreen,
     Sounds,
+    ControllerSounds,
+    SoundFile(crate::sounds::Sound),
+    ResetSounds,
     Battery,
     Language,
     Version,
@@ -650,9 +654,10 @@ const CONTROLLER_SECTIONS: [&str; 4] = [
     "Speaker & headset",
     "Microphone",
 ];
-const SETTINGS_SECTIONS: [&str; 5] = [
+const SETTINGS_SECTIONS: [&str; 6] = [
     "Startup & window",
     "Notifications",
+    "Sounds",
     "Language",
     "About & updates",
     "Advanced",
@@ -805,12 +810,6 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
                 "Use OpenDS like a console menu on a TV",
                 c.console_fullscreen,
             ),
-            toggle(
-                Id::Sounds,
-                "Interface sounds",
-                "Soft clicks when moving through menus",
-                c.console_sounds,
-            ),
         ],
         1 => vec![choice(
             Id::Battery,
@@ -828,7 +827,70 @@ fn settings_rows(section: usize, c: &Config, login: bool) -> Vec<Row> {
                 .collect(),
             nearest(&BATTERY, c.battery_threshold),
         )],
-        2 => vec![Row {
+        2 => {
+            let file = |sound: crate::sounds::Sound| -> String {
+                let path = c.sound_settings().files[crate::sounds::index(sound)].clone();
+                if path.trim().is_empty() {
+                    "Default".into()
+                } else {
+                    let name = std::path::Path::new(path.trim())
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or(path);
+                    if name.chars().count() > 22 {
+                        format!("{}…", name.chars().take(21).collect::<String>())
+                    } else {
+                        name
+                    }
+                }
+            };
+            use crate::sounds::Sound;
+            vec![
+                toggle(
+                    Id::Sounds,
+                    "Interface sounds",
+                    "Clicks in menus, capture bar and screenshot sounds",
+                    c.console_sounds,
+                ),
+                toggle(
+                    Id::ControllerSounds,
+                    "Sounds on the controller",
+                    "Bridge started and low battery, on the controller speaker",
+                    c.controller_sounds,
+                ),
+                Row {
+                    id: Id::SoundFile(Sound::BridgeStarted),
+                    title: "Bridge started",
+                    detail: "Plays on the controller".into(),
+                    value: Value::Action(file(Sound::BridgeStarted)),
+                },
+                Row {
+                    id: Id::SoundFile(Sound::LowBattery),
+                    title: "Low battery",
+                    detail: "Plays on the controller".into(),
+                    value: Value::Action(file(Sound::LowBattery)),
+                },
+                Row {
+                    id: Id::SoundFile(Sound::OpenBar),
+                    title: "Capture bar opens",
+                    detail: "Plays on the PC".into(),
+                    value: Value::Action(file(Sound::OpenBar)),
+                },
+                Row {
+                    id: Id::SoundFile(Sound::Screenshot),
+                    title: "Screenshot taken",
+                    detail: "Plays on the PC".into(),
+                    value: Value::Action(file(Sound::Screenshot)),
+                },
+                Row {
+                    id: Id::ResetSounds,
+                    title: "Use the built-in sounds",
+                    detail: "Forget the custom files above".into(),
+                    value: Value::Action("Reset".into()),
+                },
+            ]
+        }
+        3 => vec![Row {
             id: Id::Language,
             title: "Language",
             detail: "Changing it restarts OpenDS".into(),
@@ -926,6 +988,7 @@ enum Effect {
     Config(Config),
     Login(bool),
     ChooseFolder,
+    ChooseSound(crate::sounds::Sound),
     Advanced(u8),
     None,
 }
@@ -1004,6 +1067,13 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
         }
         Id::Fullscreen => n.console_fullscreen = !n.console_fullscreen,
         Id::Sounds => n.console_sounds = !n.console_sounds,
+        Id::ControllerSounds => n.controller_sounds = !n.controller_sounds,
+        Id::SoundFile(sound) => return Effect::ChooseSound(sound),
+        Id::ResetSounds => {
+            for sound in crate::sounds::ALL {
+                n.sound_file(sound).clear();
+            }
+        }
         Id::Battery => {
             n.battery_threshold =
                 BATTERY[clamp(BATTERY.len(), nearest(&BATTERY, n.battery_threshold))]
@@ -1178,7 +1248,7 @@ fn tone(freq: f32, ms: u32, volume: f32) -> Vec<u8> {
     data
 }
 
-fn play(kind: u8) {
+pub(crate) fn play(kind: u8) {
     use std::sync::OnceLock;
     static MOVE: OnceLock<Vec<u8>> = OnceLock::new();
     static PRESS: OnceLock<Vec<u8>> = OnceLock::new();
@@ -1259,6 +1329,7 @@ enum Command {
     Apply(Config),
     Login(bool),
     ChooseFolder,
+    ChooseSound(crate::sounds::Sound),
     Advanced(u8),
     Start,
     Stop,
@@ -1351,6 +1422,7 @@ impl Ui {
                 self.sound(1);
             }
             Effect::ChooseFolder => out.push(Command::ChooseFolder),
+            Effect::ChooseSound(sound) => out.push(Command::ChooseSound(sound)),
             Effect::Advanced(page) => out.push(Command::Advanced(page)),
             Effect::None => {}
         }
@@ -1421,7 +1493,7 @@ impl Ui {
                         self.row = 0;
                     }
                     Event::Right | Event::Confirm if !self.in_rows => {
-                        if self.screen == Screen::Settings && self.section == 4 {
+                        if self.screen == Screen::Settings && self.section == 5 {
                             out.push(Command::Advanced(2));
                         } else if rows > 0 {
                             self.in_rows = true;
@@ -1562,7 +1634,7 @@ impl Ui {
                 self.back();
             }
             Hit::Section(i) => {
-                if self.screen == Screen::Settings && i == 4 {
+                if self.screen == Screen::Settings && i == 5 {
                     out.push(Command::Advanced(2));
                 } else {
                     self.section = i;
@@ -2207,7 +2279,7 @@ impl Ui {
         let sections = self.sections();
         let mut y = 176.;
         for (i, name) in sections.iter().enumerate() {
-            if self.screen == Screen::Settings && i == 4 {
+            if self.screen == Screen::Settings && i == 5 {
                 g.line((114., y + 14.), (378., y + 14.), rgba(1., 1., 1., 0.1), 1.);
                 y += 29.;
             }
@@ -2231,7 +2303,7 @@ impl Ui {
                 Align::Left,
                 hex(if selected { 0xffffff } else { MUTED }, 1.),
             );
-            if self.screen == Screen::Settings && i == 4 {
+            if self.screen == Screen::Settings && i == 5 {
                 icon(
                     g,
                     Icon::External,
@@ -2246,14 +2318,20 @@ impl Ui {
         }
         let rows = self.rows();
         let mut y = 176.;
+        let (height, step) = if rows.len() > 5 {
+            (66., 76.)
+        } else {
+            (78., 88.)
+        };
         for (i, row) in rows.iter().enumerate() {
-            let r = rect(440., y, 1184., y + 78.);
+            let r = rect(440., y, 1184., y + height);
             self.row(g, r, row, i, self.in_rows && self.row == i, hits);
-            y += 88.;
+            y += step;
         }
         let note = match (self.screen, self.section) {
             (Screen::Controller, _) => "Changes here apply the next time the bridge starts. Port, buffers and device hiding lists are under Advanced.",
-            (Screen::Settings, 2) => "The language list and language packs are in Advanced › General settings.",
+            (Screen::Settings, 2) => "Custom sounds can be WAV, MP3 or most other audio files; keep them short.",
+            (Screen::Settings, 3) => "The language list and language packs are in Advanced › General settings.",
             _ => "",
         };
         if !note.is_empty() {
@@ -2562,6 +2640,22 @@ fn run(commands: Vec<Command>) {
                         c.share_folder = folder;
                         if let Err(e) = host.apply(c) {
                             host.error(e);
+                        }
+                    }
+                }
+            }
+            Command::ChooseSound(sound) => {
+                let current = with_ui(|u| {
+                    u.cfg().sound_settings().files[crate::sounds::index(sound)].clone()
+                })
+                .unwrap_or_default();
+                if let Some(file) = host.choose_sound(&current) {
+                    if let Some(mut c) = host.config() {
+                        *c.sound_file(sound) = file;
+                        match host.apply(c) {
+                            // Let the user hear the new choice.
+                            Ok(()) => crate::sounds::play_on_pc(sound),
+                            Err(e) => host.error(e),
                         }
                     }
                 }

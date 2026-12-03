@@ -143,6 +143,13 @@ pub struct Config {
     pub console_sounds: bool,
     /// Start the bridge by itself when a DualSense connects over Bluetooth.
     pub auto_bridge: bool,
+    /// "Bridge started" and "Low battery" on the controller speaker.
+    pub controller_sounds: bool,
+    /// Custom sound files; empty uses the built-in sound.
+    pub sound_bridge_started: String,
+    pub sound_low_battery: String,
+    pub sound_open_bar: String,
+    pub sound_screenshot: String,
 }
 
 impl Default for Config {
@@ -197,6 +204,11 @@ impl Default for Config {
             console_fullscreen: false,
             console_sounds: true,
             auto_bridge: true,
+            controller_sounds: true,
+            sound_bridge_started: String::new(),
+            sound_low_battery: String::new(),
+            sound_open_bar: String::new(),
+            sound_screenshot: String::new(),
         }
     }
 }
@@ -257,6 +269,27 @@ impl Config {
             enabled: self.share_enabled,
             touchpad_create: self.share_touchpad_create,
             folder: self.share_folder.clone(),
+        }
+    }
+
+    pub fn sound_settings(&self) -> crate::sounds::Settings {
+        crate::sounds::Settings {
+            interface: self.console_sounds,
+            controller: self.controller_sounds,
+            files: [
+                self.sound_bridge_started.clone(),
+                self.sound_low_battery.clone(),
+                self.sound_open_bar.clone(),
+                self.sound_screenshot.clone(),
+            ],
+        }
+    }
+    pub fn sound_file(&mut self, sound: crate::sounds::Sound) -> &mut String {
+        match sound {
+            crate::sounds::Sound::BridgeStarted => &mut self.sound_bridge_started,
+            crate::sounds::Sound::LowBattery => &mut self.sound_low_battery,
+            crate::sounds::Sound::OpenBar => &mut self.sound_open_bar,
+            crate::sounds::Sound::Screenshot => &mut self.sound_screenshot,
         }
     }
 
@@ -459,6 +492,11 @@ impl Config {
                 "console_fullscreen" => boolean!(console_fullscreen),
                 "console_sounds" => boolean!(console_sounds),
                 "auto_bridge" => boolean!(auto_bridge),
+                "controller_sounds" => boolean!(controller_sounds),
+                "sound_bridge_started" => cfg.sound_bridge_started = value.to_owned(),
+                "sound_low_battery" => cfg.sound_low_battery = value.to_owned(),
+                "sound_open_bar" => cfg.sound_open_bar = value.to_owned(),
+                "sound_screenshot" => cfg.sound_screenshot = value.to_owned(),
                 _ => {}
             }
         }
@@ -543,7 +581,12 @@ impl Config {
             share_resolution,
             console_fullscreen,
             console_sounds,
-            auto_bridge
+            auto_bridge,
+            controller_sounds,
+            sound_bridge_started,
+            sound_low_battery,
+            sound_open_bar,
+            sound_screenshot
         );
         if [
             &self.device_path,
