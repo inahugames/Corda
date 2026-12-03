@@ -774,7 +774,7 @@ unsafe fn record_video() -> Result<(), String> {
 
     let interval = store::TICKS_PER_SECOND / FPS as i64;
     let mut wants_input = 0u32;
-    let mut last_time = i64::MIN;
+    let mut last_time: Option<i64> = None;
     let mut last_frame: Option<ID3D11Texture2D> = None;
     let mut checked = Instant::now();
     let result = loop {
@@ -788,6 +788,9 @@ unsafe fn record_video() -> Result<(), String> {
         if checked.elapsed() >= Duration::from_secs(2) {
             checked = Instant::now();
             if capture::monitor_of(capture::foreground()) != monitor {
+                crate::logging::record(
+                    "Recent gameplay: the game moved to another monitor; restarting",
+                );
                 break Ok(());
             }
         }
@@ -822,13 +825,14 @@ unsafe fn record_video() -> Result<(), String> {
                     != Some((size.Width, size.Height))
                 {
                     let _ = frame.Close();
+                    crate::logging::record("Recent gameplay: the screen size changed; restarting");
                     break Ok(());
                 }
                 let time = frame
                     .SystemRelativeTime()
                     .map(|t| t.Duration)
                     .unwrap_or_else(|_| now());
-                if time - last_time >= interval * 9 / 10 {
+                if last_time.is_none_or(|last| time - last >= interval * 9 / 10) {
                     let texture: Result<ID3D11Texture2D, String> = frame
                         .Surface()
                         .and_then(|s| s.cast::<windows::Win32::System::WinRT::Direct3D11::IDirect3DDxgiInterfaceAccess>())
@@ -843,7 +847,7 @@ unsafe fn record_video() -> Result<(), String> {
                             }
                             wants_input -= 1;
                             STATS.submitted.fetch_add(1, Ordering::Relaxed);
-                            last_time = time;
+                            last_time = Some(time);
                             last_frame = Some(nv12);
                         }
                         Err(e) => {
@@ -857,13 +861,13 @@ unsafe fn record_video() -> Result<(), String> {
                 // Nothing changed on screen: repeat the last frame twice a second
                 // so clips keep a steady clock and regular keyframes.
                 let t = now();
-                if t - last_time >= store::TICKS_PER_SECOND / 2 {
+                if last_time.is_some_and(|last| t - last >= store::TICKS_PER_SECOND / 2) {
                     if let Err(e) = encoder.submit(nv12, t) {
                         break Err(e);
                     }
                     wants_input -= 1;
                     STATS.submitted.fetch_add(1, Ordering::Relaxed);
-                    last_time = t;
+                    last_time = Some(t);
                     busy = true;
                 }
             }

@@ -136,6 +136,7 @@ struct Surface {
     width: i32,
     height: i32,
     thumbnail: Option<(u64, Com<ID2D1Bitmap>)>,
+    wrap: std::cell::Cell<bool>,
 }
 impl Drop for Surface {
     fn drop(&mut self) {
@@ -178,6 +179,7 @@ impl Surface {
             width,
             height,
             thumbnail: None,
+            wrap: std::cell::Cell::new(false),
         };
         hr(
             "D2D1CreateFactory",
@@ -268,10 +270,18 @@ impl Surface {
             return;
         }
         format.get().SetTextAlignment(align);
-        format
-            .get()
-            .SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        format.get().SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        // Wrapped text is top-aligned; everything else is one centred line.
+        let multiline = self.wrap.get();
+        format.get().SetParagraphAlignment(if multiline {
+            DWRITE_PARAGRAPH_ALIGNMENT_NEAR
+        } else {
+            DWRITE_PARAGRAPH_ALIGNMENT_CENTER
+        });
+        format.get().SetWordWrapping(if multiline {
+            DWRITE_WORD_WRAPPING_WRAP
+        } else {
+            DWRITE_WORD_WRAPPING_NO_WRAP
+        });
         let chars: Vec<u16> = text.encode_utf16().collect();
         self.target.get().DrawText(
             chars.as_ptr(),
@@ -950,7 +960,9 @@ unsafe fn draw_icon(surface: &Surface, action: Action, cx: f32, cy: f32, s: f32,
 /// Notice in the top-right corner, like the console's capture notifications.
 unsafe fn draw_toast(surface: &Surface, w: f32, s: f32, icon: Action, title: &str, detail: &str) {
     let target = surface.target.get();
-    let (tw, th) = (460. * s, 96. * s);
+    // Long messages (errors) get a taller card and wrap.
+    let lines = (detail.chars().count() as f32 / 44.).ceil().clamp(1., 6.);
+    let (tw, th) = (460. * s, (74. + 24. * lines) * s);
     let (x, y) = (w - tw - 36. * s, 36. * s);
     let card = D2D1_ROUNDED_RECT {
         rect: rect(x, y, x + tw, y + th),
@@ -964,7 +976,7 @@ unsafe fn draw_toast(surface: &Surface, w: f32, s: f32, icon: Action, title: &st
         1. * s,
         null_mut(),
     );
-    let (cx, cy) = (x + 46. * s, y + th / 2.);
+    let (cx, cy) = (x + 46. * s, y + 48. * s);
     draw_icon(surface, icon, cx, cy, s * 0.9, 1.);
     surface.text(
         title,
@@ -974,14 +986,20 @@ unsafe fn draw_toast(surface: &Surface, w: f32, s: f32, icon: Action, title: &st
         DWRITE_TEXT_ALIGNMENT_LEADING,
         rgba(1., 1., 1., 0.95),
     );
+    surface.wrap.set(lines > 1.);
     surface.text(
         detail,
-        rect(x + 86. * s, y + 48. * s, x + tw - 18. * s, y + 82. * s),
+        if lines > 1. {
+            rect(x + 86. * s, y + 52. * s, x + tw - 18. * s, y + th - 12. * s)
+        } else {
+            rect(x + 86. * s, y + 48. * s, x + tw - 18. * s, y + 82. * s)
+        },
         17. * s,
         false,
         DWRITE_TEXT_ALIGNMENT_LEADING,
         rgba(1., 1., 1., 0.6),
     );
+    surface.wrap.set(false);
 }
 
 unsafe extern "system" fn window_proc(
