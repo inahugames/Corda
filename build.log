@@ -1,0 +1,646 @@
+commit 3f6abf0e7a6190931553291189a33a0f71b2f68e
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded windows-threading v0.2.1
+  Downloaded windows-implement v0.60.2
+  Downloaded unic-langid v0.9.6
+  Downloaded unicode-ident v1.0.27
+  Downloaded proc-macro2 v1.0.107
+  Downloaded type-map v0.5.1
+  Downloaded quote v1.0.47
+  Downloaded serde_core v1.0.229
+  Downloaded rustversion v1.0.23
+  Downloaded fdeflate v0.3.7
+  Downloaded find-msvc-tools v0.1.15
+  Downloaded miniz_oxide v0.9.1
+  Downloaded windows-future v0.3.2
+  Downloaded windows-interface v0.59.3
+  Downloaded wasm-bindgen-macro v0.2.129
+  Downloaded rustc-hash v2.1.3
+  Downloaded windows-numerics v0.3.1
+  Downloaded bitflags v1.3.2
+  Downloaded cfg-if v1.0.5
+  Downloaded windows-result v0.4.1
+  Downloaded shlex v2.0.1
+  Downloaded windows-strings v0.5.1
+  Downloaded tinystr v0.8.5
+  Downloaded bitflags v2.13.2
+  Downloaded cmake v0.1.58
+  Downloaded thiserror-impl v2.0.21
+  Downloaded intl-memoizer v0.5.3
+  Downloaded num-traits v0.2.19
+  Downloaded lazy_static v1.5.1
+  Downloaded crossbeam-queue v0.3.14
+  Downloaded windows-core v0.62.2
+  Downloaded fluent-bundle v0.16.0
+  Downloaded self_cell v1.3.0
+  Downloaded simd-adler32 v0.3.10
+  Downloaded winapi-build v0.1.1
+  Downloaded fluent-syntax v0.12.0
+  Downloaded wasm-bindgen-shared v0.2.129
+  Downloaded windows-link v0.2.1
+  Downloaded windows-collections v0.3.2
+  Downloaded zerofrom v0.1.8
+  Downloaded smallvec v1.16.3
+  Downloaded miniz_oxide v0.8.9
+  Downloaded fluent-langneg v0.13.1
+  Downloaded autocfg v1.5.1
+  Downloaded newline-converter v0.2.2
+  Downloaded intl_pluralrules v7.0.2
+  Downloaded thiserror v2.0.21
+  Downloaded pin-project-lite v0.2.17
+  Downloaded serde v1.0.229
+  Downloaded displaydoc v0.2.7
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded bumpalo v3.20.3
+  Downloaded js-sys v0.3.106
+  Downloaded crc32fast v1.5.6
+  Downloaded wasm-bindgen-macro-support v0.2.129
+  Downloaded futures-task v0.3.34
+  Downloaded cc v1.9.0
+  Downloaded wasm-bindgen v0.2.129
+  Downloaded plotters v0.3.7
+  Downloaded png v0.18.1
+  Downloaded zerovec v0.11.9
+  Downloaded slab v0.4.12
+  Downloaded plotters-backend v0.3.7
+  Downloaded syn v2.0.119
+  Downloaded zlib-rs v0.6.9
+  Downloaded native-windows-gui v1.0.13
+  Downloaded adler2 v2.0.1
+  Downloaded unicode-segmentation v1.13.3
+  Downloaded once_cell v1.21.4
+  Downloaded futures-core v0.3.34
+  Downloaded serde_derive v1.0.229
+  Downloaded unic-langid-impl v0.9.6
+  Downloaded libc v0.2.191
+  Downloaded opusic-sys v0.3.6
+  Downloaded memchr v2.8.3
+  Downloaded syn v3.0.9
+  Downloaded flate2 v1.1.11
+  Downloaded web-sys v0.3.106
+  Downloaded winapi v0.3.9
+  Downloaded winapi-x86_64-pc-windows-gnu v0.4.0
+  Downloaded winapi-i686-pc-windows-gnu v0.4.0
+  Downloaded futures-util v0.3.34
+  Downloaded windows v0.62.2
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling thiserror v2.0.21
+   Compiling windows-link v0.2.1
+   Compiling windows-strings v0.5.1
+   Compiling windows-result v0.4.1
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling crc32fast v1.5.6
+   Compiling autocfg v1.5.1
+   Compiling rustc-hash v2.1.3
+   Compiling crossbeam-utils v0.8.23
+   Compiling cfg-if v1.0.5
+   Compiling winapi-build v0.1.1
+   Compiling winapi v0.3.9
+   Compiling memchr v2.8.3
+   Compiling num-traits v0.2.19
+   Compiling native-windows-gui v1.0.13
+   Compiling syn v3.0.9
+   Compiling syn v2.0.119
+   Compiling type-map v0.5.1
+   Compiling miniz_oxide v0.9.1
+   Compiling windows-threading v0.2.1
+   Compiling unicode-segmentation v1.13.3
+   Compiling newline-converter v0.2.2
+   Compiling flate2 v1.1.11
+   Compiling displaydoc v0.2.7
+   Compiling thiserror-impl v2.0.21
+   Compiling tinystr v0.8.5
+   Compiling unic-langid-impl v0.9.6
+   Compiling windows-interface v0.59.3
+   Compiling windows-implement v0.60.2
+   Compiling windows-core v0.62.2
+   Compiling unic-langid v0.9.6
+   Compiling fluent-syntax v0.12.0
+   Compiling corda v0.4.3 (D:\a\Corda\Corda)
+   Compiling windows-numerics v0.3.1
+src\language_pack.rs:50:9: warning: field `name` is never read
+   Compiling windows-future v0.3.2
+   Compiling windows-collections v0.3.2
+warning: `corda` (build script) generated 1 warning
+   Compiling fluent-langneg v0.13.1
+   Compiling intl_pluralrules v7.0.2
+   Compiling intl-memoizer v0.5.3
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling bitflags v1.3.2
+   Compiling self_cell v1.3.0
+   Compiling plotters-backend v0.3.7
+   Compiling bitflags v2.13.2
+   Compiling lazy_static v1.5.1
+   Compiling smallvec v1.16.3
+   Compiling plotters v0.3.7
+   Compiling fluent-bundle v0.16.0
+   Compiling png v0.18.1
+   Compiling windows v0.62.2
+   Compiling crossbeam-queue v0.3.14
+src\gui.rs:230:19: warning: unnecessary `unsafe` block: unnecessary `unsafe` block
+src\gui.rs:734:18: warning: unnecessary `unsafe` block: unnecessary `unsafe` block
+src\audio.rs:12:11: warning: constant `USB_CHANNELS` is never used
+src\audio.rs:24:11: warning: constant `BLOCK_BYTES` is never used
+src\audio.rs:219:8: warning: function `build_haptics_report` is never used
+src\audio.rs:243:12: warning: struct `AudioBlock` is never constructed
+src\audio.rs:261:12: warning: method `to_payload` is never used
+src\audio.rs:273:8: warning: function `resample_linear` is never used
+src\audio.rs:301:8: warning: function `extract_haptics` is never used
+src\audio.rs:348:8: warning: function `downmix_4_to_2` is never used
+src\audio.rs:379:8: warning: method `reset` is never used
+src\audio.rs:383:12: warning: struct `NullEncoder` is never constructed
+src\audio.rs:394:12: warning: struct `NullDecoder` is never constructed
+src\console_ui.rs:427:5: warning: variant `Power` is never constructed
+src\console_ui.rs:646:7: warning: constant `VOLUMES` is never used
+src\console_ui.rs:3146:8: warning: function `hwnd` is never used
+src\hid.rs:181:9: warning: field `version_number` is never read
+src\hid.rs:356:12: warning: methods `read` and `dualsense_firmware` are never used
+src\hidhide.rs:564:12: warning: method `current_blacklist` is never used
+D:\a\Corda\Corda\target\release\build\corda/ef96cce34970b138\out/languages.rs:162:1: warning: multiple variants are never constructed
+src\i18n.rs:343:8: warning: function `import` is never used
+src\microphone.rs:32:12: warning: method `decode` is never used
+src\monitor.rs:451:12: warning: associated function `new` is never used
+src\monitor_recording.rs:117:9: warning: field `rows` is never read
+src\opus.rs:47:5: warning: field `decoder_ctl` is never read
+src\opus.rs:139:12: warning: associated function `new` is never used
+src\output.rs:108:12: warning: method `is_off` is never used
+src\output.rs:234:12: warning: methods `allows_led_color`, `has_trigger_effect`, and `rumble` are never used
+src\output.rs:47:15: warning: constant `ENABLE_RUMBLE_EMULATION` is never used
+src\output.rs:48:15: warning: constant `USE_RUMBLE_NOT_HAPTICS` is never used
+src\output.rs:49:15: warning: constant `ALLOW_RIGHT_TRIGGER_FFB` is never used
+src\output.rs:50:15: warning: constant `ALLOW_LEFT_TRIGGER_FFB` is never used
+src\output.rs:52:15: warning: constant `ALLOW_SPEAKER_VOLUME` is never used
+src\output.rs:53:15: warning: constant `ALLOW_MIC_VOLUME` is never used
+src\output.rs:54:15: warning: constant `ALLOW_AUDIO_CONTROL` is never used
+src\output.rs:59:15: warning: constant `ALLOW_MUTE_LIGHT` is never used
+src\output.rs:60:15: warning: constant `ALLOW_AUDIO_MUTE` is never used
+src\output.rs:61:15: warning: constant `ALLOW_LED_COLOR` is never used
+src\output.rs:62:15: warning: constant `RESET_LIGHTS` is never used
+src\output.rs:63:15: warning: constant `ALLOW_PLAYER_INDICATORS` is never used
+src\output.rs:64:15: warning: constant `ALLOW_HAPTIC_LPF` is never used
+src\output.rs:65:15: warning: constant `ALLOW_MOTOR_POWER_LEVEL` is never used
+src\output.rs:66:15: warning: constant `ALLOW_AUDIO_CONTROL2` is never used
+src\output.rs:71:15: warning: constant `ALLOW_BRIGHTNESS_CHANGE` is never used
+src\output.rs:72:15: warning: constant `ALLOW_COLOR_FADE_ANIM` is never used
+src\output.rs:73:15: warning: constant `ENABLE_IMPROVED_RUMBLE_EMU` is never used
+src\output.rs:78:15: warning: constant `OFF` is never used
+src\output.rs:79:15: warning: constant `RESISTANCE` is never used
+src\output.rs:80:15: warning: constant `TRIGGER` is never used
+src\output.rs:81:15: warning: constant `AUTOMATIC` is never used
+src\output.rs:82:15: warning: constant `MULTIPLE_POSITION_FEEDBACK` is never used
+src\output.rs:83:15: warning: constant `MULTIPLE_POSITION_VIBRATION` is never used
+src\replay_store.rs:211:9: warning: field `params` is never read
+src\replay_store.rs:417:12: warning: method `reset` is never used
+src\report.rs:32:12: warning: method `label` is never used
+src\report.rs:440:8: warning: function `build_bluetooth_output` is never used
+src\report.rs:126:15: warning: constant `SQUARE` is never used
+src\report.rs:129:15: warning: constant `TRIANGLE` is never used
+src\report.rs:136:15: warning: constant `L1` is never used
+src\report.rs:137:15: warning: constant `R1` is never used
+src\report.rs:138:15: warning: constant `L2_CLICK` is never used
+src\report.rs:139:15: warning: constant `R2_CLICK` is never used
+src\report.rs:142:15: warning: constant `L3` is never used
+src\report.rs:143:15: warning: constant `R3` is never used
+src\sounds.rs:160:8: warning: function `wav` is never used
+src\viiper.rs:298:12: warning: method `create_dualsense` is never used
+src\viiper.rs:401:12: warning: method `clear_output_callback` is never used
+src\console_ui.rs:3037:17: warning: `DwmSetWindowAttribute` redeclared with a different signature: this signature doesn't match the previous declaration
+warning: `corda` (bin "corda") generated 68 warnings
+    Finished `release` profile [optimized] target(s) in 1m 33s
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling windows-link v0.2.1
+   Compiling thiserror v2.0.21
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling simd-adler32 v0.3.10
+   Compiling memchr v2.8.3
+   Compiling adler2 v2.0.1
+   Compiling autocfg v1.5.1
+   Compiling crc32fast v1.5.6
+   Compiling num-traits v0.2.19
+   Compiling syn v3.0.9
+   Compiling syn v2.0.119
+   Compiling crossbeam-utils v0.8.23
+   Compiling rustc-hash v2.1.3
+   Compiling winapi v0.3.9
+   Compiling cfg-if v1.0.5
+   Compiling winapi-build v0.1.1
+   Compiling native-windows-gui v1.0.13
+   Compiling type-map v0.5.1
+   Compiling miniz_oxide v0.9.1
+   Compiling windows-threading v0.2.1
+   Compiling unicode-segmentation v1.13.3
+   Compiling newline-converter v0.2.2
+   Compiling flate2 v1.1.11
+   Compiling displaydoc v0.2.7
+   Compiling thiserror-impl v2.0.21
+   Compiling tinystr v0.8.5
+   Compiling unic-langid-impl v0.9.6
+   Compiling windows-interface v0.59.3
+   Compiling windows-implement v0.60.2
+   Compiling unic-langid v0.9.6
+   Compiling windows-core v0.62.2
+   Compiling fluent-syntax v0.12.0
+   Compiling windows-numerics v0.3.1
+   Compiling corda v0.4.3 (D:\a\Corda\Corda)
+src\language_pack.rs:50:9: warning: field `name` is never read
+   Compiling windows-collections v0.3.2
+   Compiling windows-future v0.3.2
+   Compiling fluent-langneg v0.13.1
+   Compiling intl-memoizer v0.5.3
+   Compiling intl_pluralrules v7.0.2
+warning: `corda` (build script) generated 1 warning
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling self_cell v1.3.0
+   Compiling bitflags v1.3.2
+   Compiling smallvec v1.16.3
+   Compiling lazy_static v1.5.1
+   Compiling plotters-backend v0.3.7
+   Compiling bitflags v2.13.2
+   Compiling fluent-bundle v0.16.0
+   Compiling plotters v0.3.7
+   Compiling png v0.18.1
+   Compiling windows v0.62.2
+   Compiling crossbeam-queue v0.3.14
+src\gui.rs:230:19: warning: unnecessary `unsafe` block: unnecessary `unsafe` block
+src\gui.rs:734:18: warning: unnecessary `unsafe` block: unnecessary `unsafe` block
+src\console_ui.rs:427:5: warning: variant `Power` is never constructed
+src\console_ui.rs:646:7: warning: constant `VOLUMES` is never used
+src\console_ui.rs:3146:8: warning: function `hwnd` is never used
+src\hid.rs:181:9: warning: field `version_number` is never read
+src\hid.rs:356:12: warning: methods `read` and `dualsense_firmware` are never used
+src\hidhide.rs:564:12: warning: method `current_blacklist` is never used
+D:\a\Corda\Corda\target\debug\build\corda/1d7371a9282e3444\out/languages.rs:162:1: warning: multiple variants are never constructed
+src\output.rs:47:15: warning: constant `ENABLE_RUMBLE_EMULATION` is never used
+src\output.rs:48:15: warning: constant `USE_RUMBLE_NOT_HAPTICS` is never used
+src\output.rs:52:15: warning: constant `ALLOW_SPEAKER_VOLUME` is never used
+src\output.rs:53:15: warning: constant `ALLOW_MIC_VOLUME` is never used
+src\output.rs:54:15: warning: constant `ALLOW_AUDIO_CONTROL` is never used
+src\output.rs:59:15: warning: constant `ALLOW_MUTE_LIGHT` is never used
+src\output.rs:60:15: warning: constant `ALLOW_AUDIO_MUTE` is never used
+src\output.rs:62:15: warning: constant `RESET_LIGHTS` is never used
+src\output.rs:64:15: warning: constant `ALLOW_HAPTIC_LPF` is never used
+src\output.rs:65:15: warning: constant `ALLOW_MOTOR_POWER_LEVEL` is never used
+src\output.rs:66:15: warning: constant `ALLOW_AUDIO_CONTROL2` is never used
+src\output.rs:71:15: warning: constant `ALLOW_BRIGHTNESS_CHANGE` is never used
+src\output.rs:72:15: warning: constant `ALLOW_COLOR_FADE_ANIM` is never used
+src\output.rs:73:15: warning: constant `ENABLE_IMPROVED_RUMBLE_EMU` is never used
+src\output.rs:81:15: warning: constant `AUTOMATIC` is never used
+src\output.rs:82:15: warning: constant `MULTIPLE_POSITION_FEEDBACK` is never used
+src\output.rs:83:15: warning: constant `MULTIPLE_POSITION_VIBRATION` is never used
+src\replay_store.rs:417:12: warning: method `reset` is never used
+src\report.rs:32:12: warning: method `label` is never used
+src\report.rs:126:15: warning: constant `SQUARE` is never used
+src\report.rs:129:15: warning: constant `TRIANGLE` is never used
+src\report.rs:138:15: warning: constant `L2_CLICK` is never used
+src\report.rs:139:15: warning: constant `R2_CLICK` is never used
+src\report.rs:142:15: warning: constant `L3` is never used
+src\report.rs:143:15: warning: constant `R3` is never used
+src\viiper.rs:298:12: warning: method `create_dualsense` is never used
+src\viiper.rs:401:12: warning: method `clear_output_callback` is never used
+src\console_ui.rs:3037:17: warning: `DwmSetWindowAttribute` redeclared with a different signature: this signature doesn't match the previous declaration
+warning: `corda` (bin "corda" test) generated 37 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 46.08s
+     Running unittests src\main.rs (target\debug\build\corda/7dbce3d6f062a68b\out\corda-7dbce3d6f062a68b.exe)
+
+running 248 tests
+test appearance::tests::preference_system_and_high_contrast_precedence ... ok
+test appearance::tests::normal_text_meets_contrast_in_both_palettes ... ok
+test attach::tests::cleanup_only_selects_sony_devices_on_our_exact_loopback_endpoint ... ok
+test audio::tests::audio_block_layout ... ok
+test audio::tests::constants_match_reverse_engineering ... ok
+test audio::tests::combined_report_layout ... ok
+test audio::tests::downmix_is_mono_and_uses_front_pair ... ok
+test audio::tests::classic_rumble_is_encoded_as_pcm_during_audio_and_stops_with_zero_motors ... ok
+test audio::tests::haptics_average_and_gain ... ok
+test audio::tests::haptics_clamps ... ok
+test audio::tests::haptics_report_layout ... ok
+test audio::tests::haptics_short_input_is_silence_padded ... ok
+test audio::tests::null_codec_roundtrip_compiles ... ok
+test audio::tests::native_haptics_preserve_independent_sides_and_ignore_speaker ... ok
+test audio::tests::resample_preserves_length_and_endpoints ... ok
+test audio::tests::resample_step_is_512_over_480 ... ok
+test audio::tests::route_tags ... ok
+test audio_test_source::tests::cancelling_with_a_live_producer_leaves_no_queued_audio ... ok
+test audio_test_source::tests::dormant_tap_does_not_allocate_and_cancel_discards_audio ... ok
+test audio_test_source::tests::owned_copy_is_bounded_and_new_sessions_never_replay_old_audio ... ok
+test audio_thread::bench::e1_pcm_take_allocation_and_latency ... ignored, run release benchmarks explicitly
+test audio_thread::bench::e2_encode_pipeline_allocation_and_latency ... ignored, run release benchmarks explicitly
+test audio_thread::bench::e3_mmcss_wake_jitter ... ignored, run release benchmarks explicitly
+test audio_thread::bench::e5_warmup_blocks_gate_short_haptics ... ignored, run release benchmarks explicitly
+test audio_thread::bench::e6_buffer_depth_and_staleness ... ignored, run release benchmarks explicitly
+test audio_test::tests::construction_never_opens_microphone_and_empty_replay_is_rejected ... ok
+test audio_test::tests::cancelling_countdown_prevents_any_recording ... ok
+test attach::tests::command_uses_the_selected_executable_in_a_unicode_directory ... ok
+test audio_thread::tests::fallback_honors_headset_and_user_override ... ok
+test audio_thread::tests::a_single_stop_report_survives_output_state_contention ... ok
+test audio_thread::tests::idle_connection_claims_lightbar_before_game_output ... ok
+test audio_thread::tests::idle_gate_keeps_control_changes_and_every_fourth_quiet_tick ... ok
+test audio_thread::tests::failed_audio_prime_preserves_the_first_haptic_block ... ok
+test audio_thread::tests::led_update_preserves_trigger_and_game_audio_settings ... ok
+test audio_thread::tests::manual_headphone_volume_overrides_only_the_game_headphone_field ... ok
+test audio_thread::tests::optimized_resampler_matches_original_for_both_routes ... ok
+test audio_thread::tests::oversized_pcm_keeps_whole_latest_frames_with_bounded_memory ... ok
+test audio_thread::tests::consecutive_10ms_usb_batches_preserve_rear_channels_across_bluetooth_blocks ... ok
+test audio_thread::tests::paired_output_keeps_single_onset_and_flushes_the_final_unpaired_block ... ok
+test audio_thread::tests::partial_led_update_preserves_rumble_and_light_reset_is_one_shot ... ok
+test audio_thread::tests::reset_discards_old_pcm_but_preserves_new_generation ... ok
+test audio_thread::tests::sdl_zero_payload_stops_both_rumble_protocols_and_preserves_other_feedback ... ok
+test audio_thread::tests::short_effect_survives_preroll_and_paused_audio_keeps_trigger_updates ... ok
+test audio_thread::tests::silent_keepalive_is_fixed_size_opus ... ok
+test audio_thread::tests::skip_respects_age_budget_and_generation ... ok
+test audio_thread::tests::idle_resume_sends_the_first_audio_or_haptics_block ... ok
+test audio_thread::tests::timeout_skips_expired_input_without_discarding_a_fresh_block ... ok
+test autobridge::tests::manual_stop_is_respected_until_reconnect ... ok
+test autobridge::tests::recognises_bluetooth_dualsense_paths ... ok
+test battery::tests::conversion_preserves_estimates_full_faults_and_invalid_levels ... ok
+test battery::tests::expired_reading_changes_only_at_next_regular_check ... ok
+test battery::tests::freshness_and_session_changes_never_reuse_previous_device_data ... ok
+test battery::tests::low_battery_notification_rearms_after_recovery_or_reconnect ... ok
+test battery::tests::ordinary_changes_wait_ten_seconds_and_events_bypass_throttle ... ok
+test battery::tests::stop_masks_input_before_slow_cleanup_and_restart_requires_fresh_data ... ok
+test battery::tests::unchanged_values_do_not_repaint_or_disable_the_periodic_throttle ... ok
+test bridge::tests::audio_only_and_corrupt_reports_cannot_pass_the_connection_probe ... ok
+test bridge::tests::batched_usb_iso_pcm_and_haptics_are_accepted_instead_of_silently_dropped ... ok
+test bridge::tests::brief_failures_back_off_but_a_stable_session_resets_retry_delay ... ok
+test bridge::tests::connection_ps_press_is_released_before_subsequent_guide_chords_are_forwarded ... ok
+test bridge::tests::input_probe_requires_real_input_and_preserves_disconnect_errors ... ok
+test bridge::tests::old_device_callbacks_cannot_reach_new_session ... ok
+test bridge::tests::reconnect_warning_survives_brief_reconnect_without_becoming_a_fatal_error ... ok
+test bridge::tests::retry_can_be_cancelled_without_waiting_for_the_backoff ... ok
+test bridge::tests::stop_and_duration_are_both_honored ... ok
+test capture::tests::activity_ignores_idle_and_is_throttled ... ok
+test capture::tests::crop_keeps_the_top_left ... ok
+test capture::tests::names_are_safe_for_windows ... ok
+test capture::tests::png_round_trips ... ok
+test command_recording::tests::disk_history_outlives_visible_history_and_preserves_subframe_events ... ok
+test command_recording::tests::file_filter_is_independent_and_flushes_held_state_at_stop ... ok
+test command_recording::tests::never_overwrites_and_records_events ... ok
+test command_recording::tests::queue_overflow_is_explicit_and_bounded ... ok
+test command_recording::tests::ungraded_csv_records_active_mode_and_does_not_repeat_pressure_changes ... ok
+test command_recording::tests::writer_failure_is_returned ... ok
+test commands::tests::both_sticks_and_all_trigger_levels_are_distinct ... ok
+test commands::tests::bounded_and_hidden ... ok
+test commands::tests::changing_classification_while_paused_does_not_advance_history ... ok
+test commands::tests::clock_boundaries ... ok
+test commands::tests::content_size_defaults_validates_and_round_trips_without_reclassification ... ok
+test commands::tests::directions_and_touch_ignored ... ok
+test commands::tests::display_filter_defaults_and_invalid_thresholds ... ok
+test commands::tests::dwell_filter_has_exact_boundary_and_retains_original_timestamps ... ok
+test commands::tests::geometry_changes_do_not_create_classification_events ... ok
+test commands::tests::input_pipeline_retains_a_press_released_before_the_ui_refreshes ... ok
+test commands::tests::legacy_max_colors_seed_new_colors_and_explicit_choices_round_trip ... ok
+test commands::tests::manual_theme_palettes_are_independent_and_do_not_invert_colors ... ok
+test commands::tests::overflow_reestablishes_connection_and_input_baseline ... ok
+test commands::tests::rows_measure_their_own_state_duration ... ok
+test commands::tests::separators_and_auto_rows_round_trip_without_changing_inputs ... ok
+test commands::tests::settings_roundtrip_and_colors ... ok
+test commands::tests::short_excursions_merge_and_boundaries_always_pass ... ok
+test commands::tests::shrinking_a_paused_view_discards_rows_permanently ... ok
+test commands::tests::transitions_and_short_press ... ok
+test commands::tests::trigger_and_hysteresis ... ok
+test commands::tests::ungraded_inputs_keep_dead_zones_and_direction_without_pressure_events ... ok
+test commands::tests::visible_pending_state_is_bounded_and_not_revived_after_pause ... ok
+test config::tests::clamp_bounds ... ok
+test config::tests::close_action_defaults_to_asking_and_round_trips ... ok
+test config::tests::dependency_directories_round_trip_reset_and_reject_ini_injection ... ok
+test config::tests::headphone_volume_override_is_opt_in_and_round_trips ... ok
+test config::tests::language_defaults_to_system_and_round_trips_unknown_preferences ... ok
+test config::tests::legacy_headphone_fallback_survives_manual_override_and_save ... ok
+test config::tests::microphone_buffer_is_separate_clamped_and_persisted ... ok
+test config::tests::microphone_gain_is_opt_in_clamped_and_round_trips ... ok
+test config::tests::paired_buffer_accepts_each_slider_step_and_preserves_legacy_depths ... ok
+test config::tests::parse_rejects_bad_values_and_ignores_other_sections ... ok
+test config::tests::runtime_defaults_use_local_bridge_and_shallow_buffer ... ok
+test config::theme_tests::themes_migrate_and_values_do_not_depend_on_labels ... ok
+test console_ui::tests::choices_step_and_clamp ... ok
+test console_ui::tests::every_row_changes_and_returns ... ok
+test console_ui::tests::wav_header_is_consistent ... ok
+test dependencies::tests::installer_completion_and_log_tail_are_bounded ... ok
+test dependencies::tests::owned_hidhide_uses_verified_session_instead_of_reopening_control_channel ... ok
+test dependencies::tests::unsupported_component_never_launches_an_installer ... ok
+test dependency_paths::tests::custom_unicode_directories_and_hidhide_layouts_are_supported ... ok
+test gdi_buffer::tests::cache_has_a_fixed_byte_budget ... ok
+test gdi_buffer::tests::repeated_paints_reuse_resize_replaces_and_release_frees_surfaces ... ok
+test gui::diagnostics::tests::stalled_driver_query_never_blocks_poll_or_queues_unbounded_work ... ok
+test gui::tray_title_preserves_whole_characters_at_the_shell_limit ... ok
+test gui_theme::tests::child_layout_preserves_visibility_dpi_and_skips_redundant_resize ... ok
+test gui_theme::tests::count_units_round_at_boundaries_and_cover_u64 ... ok
+test gui_theme::tests::layout_scales_exactly_at_common_display_factors ... ok
+test hid::bench::e4_hid_write_fixed_overhead ... ignored, run release benchmarks explicitly
+test hid::tests::native_read_timeout_cancels_before_reusing_buffer_and_preserves_bidirectional_io ... ok
+test hidhide::tests::backup_serialization_roundtrip ... ok
+test hidhide::tests::convert_usb_hid_path ... ok
+test hidhide::tests::empty_list_roundtrip ... ok
+test hidhide::tests::failed_driver_restore_keeps_actual_journal_for_retry ... ok
+test hidhide::tests::ioctl_codes_match_driver_contract ... ok
+test hidhide::tests::journal_rejects_corruption_and_roundtrips_owned_changes ... ok
+test hidhide::tests::multi_sz_preserves_non_bmp_program_names ... ok
+test hidhide::tests::multi_sz_roundtrip ... ok
+test hidhide::tests::recovery_preserves_concurrent_user_changes ... ok
+test hidhide::tests::recovery_restores_owned_switch_and_reports_driver_failure ... ok
+test i18n::tests::fallback_formats_the_whole_english_message_on_runtime_errors ... ok
+test i18n::tests::fluent_selectors_and_references_work_and_cycles_or_wrong_parameters_are_rejected ... ok
+test i18n::tests::import_rejects_invalid_metadata_size_and_unwritable_targets ... ok
+test i18n::tests::local_overrides_missing_messages_fall_back_and_bad_files_do_not_break_startup ... ok
+test i18n::tests::locale_selection_respects_user_choice_scripts_and_english_fallback ... ok
+test i18n::tests::numeric_arguments_allow_plural_rules_and_preserve_large_counters_exactly ... ok
+test i18n::tests::restart_dialog_messages_are_required_even_for_partial_translations ... ok
+test i18n::tests::selecting_other_script_does_not_pick_an_incompatible_regional_pack ... ok
+test logging::tests::rotation_bounds_files_and_keeps_newest_records ... ok
+test mic_mute::tests::button_and_light ... ok
+test microphone::tests::closed_host_microphone_does_not_accumulate_stale_audio ... ok
+test microphone::tests::gain_bypass_is_exact_and_plosive_limiter_recovers ... ok
+test microphone::tests::gain_keeps_raw_observation_and_amplifies_only_forwarded_pcm ... ok
+test microphone::tests::manual_test_tap_matches_post_gain_pcm_before_any_usb_rejection ... ok
+test microphone::tests::observer_reports_decoded_source_and_only_successful_usb_samples ... ok
+test microphone::tests::pcm_is_split_at_exact_millisecond_boundaries_and_duplicated ... ok
+test microphone::tests::source_only_monitor_does_not_copy_or_publish_forwarded_microphone ... ok
+test migrate::tests::copies_settings_journal_and_languages ... ok
+test monitor::tests::battery_is_live_without_capture_and_survives_capture_lifecycle ... ok
+test monitor::tests::callback_never_waits_for_history_or_ui ... ok
+test monitor::tests::changing_signal_selection_clears_held_activity ... ok
+test monitor::tests::csv_input_uses_interval_end_without_borrowing_future_button_states ... ok
+test monitor::tests::csv_stops_with_collection_and_maximum_sampling_stays_within_budget ... ok
+test monitor::tests::disabled_observers_do_not_allocate_queues ... ok
+test monitor::tests::dwell_filter_publishes_press_and_final_release_on_idle_worker ... ok
+test monitor::tests::fifteen_minute_history_evicts_old_data_at_every_lod ... ok
+test monitor::tests::forwarded_clock_covers_full_bluetooth_period_without_long_term_drift ... ok
+test monitor::tests::known_sample_loss_is_marked_but_idle_timeout_is_not_called_loss ... ok
+test monitor::tests::maximum_history_and_raw_queues_fit_budget ... ok
+test monitor::tests::observation_clock_tracks_slow_transport_without_inventing_loss ... ok
+test monitor::tests::old_batches_cannot_cross_clear_reconnect_or_signal_selection ... ok
+test monitor::tests::opposite_channels_and_single_sample_peaks_survive_lod ... ok
+test monitor::tests::overflow_is_nonblocking_and_counted ... ok
+test monitor::tests::rate_is_not_a_device_sample_rate_and_stop_freezes_time ... ok
+test monitor::tests::source_owns_cgo_buffer_and_splits_front_rear_channels ... ok
+test monitor::tests::wave_activity_hold_never_hides_a_transport_interruption_or_invents_initial_activity ... ok
+test monitor::tests::wave_status_combines_both_channels_of_only_the_selected_signal_stages ... ok
+test monitor::tests::waveform_activity_retains_brief_right_channel_pulses_until_continuous_silence ... ok
+test monitor_recording::tests::continuous_rows_keep_schema_signed_extrema_and_missing_lanes ... ok
+test monitor_recording::tests::disk_space_lookup_failure_preserves_existing_file ... ok
+test monitor_recording::tests::falling_free_space_stops_before_draining_pending_rows_and_finalizes_csv ... ok
+test monitor_recording::tests::low_space_refuses_to_truncate_an_existing_file ... ok
+test monitor_recording::tests::overflow_is_bounded_stops_only_recording_and_preserves_drop_count ... ok
+test monitor_recording::tests::starts_from_current_interval_instead_of_exporting_history ... ok
+test monitor_recording::tests::unavailable_destination_is_reported_and_next_recording_can_start ... ok
+test monitor_recording::tests::write_access_failure_never_reports_ready_or_truncates_previous_recording ... ok
+test monitor_view::command_view::layout_tests::content_size_scales_rows_and_wraps_time_in_narrow_windows ... ok
+test opus::tests::encode_decode_roundtrip_sine ... ok
+test opus::tests::encode_silence_produces_frame ... ok
+test opus::tests::loads_libopus ... ok
+test opus::tests::reset_does_not_panic ... ok
+test output::tests::off_trigger_has_no_effect ... ok
+test output::tests::parse_and_write_roundtrip ... ok
+test output::tests::rumble_protocol_follows_real_firmware_and_preserves_other_output ... ok
+test output::tests::seq_masked_to_low_nibble ... ok
+test output::tests::usb_output_rejects_wrong_id ... ok
+test output::tests::usb_to_bt_framing_and_crc ... ok
+test persistence::tests::config_atomic_replace_roundtrips_all_live_options ... ok
+test persistence::tests::failed_replacement_keeps_original_file ... ok
+test persistence::tests::second_instance_cannot_enter_until_first_guard_drops ... ok
+test audio_thread::tests::sweep_keeps_every_block_after_a_slow_failed_write ... ok
+test replay_store::tests::audio_gaps_become_silence_and_overlaps_are_dropped ... ok
+test replay_store::tests::chunk_round_trip ... ok
+test replay_store::tests::chunk_selection_uses_newest_parameter_run ... ok
+test replay_store::tests::clip_starts_on_a_keyframe ... ok
+test replay_store::tests::converter_keeps_48k_stereo_and_resamples_others ... ok
+test replay_store::tests::loud_audio_is_limited_not_clipped ... ok
+test replay_store::tests::normal_audio_is_untouched ... ok
+test replay_store::tests::pictures_fit_with_their_shape_kept ... ok
+test replay_store::tests::sequence_header_is_extracted ... ok
+test replay_store::tests::sizes_and_choices ... ok
+test report::tests::battery_reading_excludes_compatibility_and_microphone_reports ... ok
+test report::tests::bluetooth_compat_maps_buttons_triggers_and_counter ... ok
+test report::tests::bluetooth_full_report_skips_two_bytes ... ok
+test report::tests::build_and_verify_output_report ... ok
+test report::tests::detect_modes ... ok
+test report::tests::full_bluetooth_passthrough_preserves_all_motion_axes_and_sensor_time ... ok
+test report::tests::full_bluetooth_preserves_battery_level_and_charge_status_for_virtual_usb ... ok
+test report::tests::identity_features_validate_bluetooth_crc_and_remove_it_for_usb ... ok
+test report::tests::input_crc_uses_a1_prefix_semantics ... ok
+test report::tests::input_seed_equals_complement_of_a1_prefix_crc ... ok
+test report::tests::microphone_reports_never_become_gamepad_input ... ok
+test report::tests::neutral_report_releases_buttons_without_phantom_touches ... ok
+test report::tests::output_seed_equals_complement_of_a2_prefix_crc ... ok
+test report::tests::parse_full_payload_bluetooth ... ok
+test report::tests::touch_point_bitfields ... ok
+test report::tests::usb_report_passthrough ... ok
+test report::tests::virtual_usb_transport_flags_preserve_headset_mute_and_motion ... ok
+test share::tests::button_that_closed_the_bar_stays_hidden_until_released ... ok
+test share::tests::create_never_reaches_the_game_and_short_press_opens_the_bar ... ok
+test share::tests::disabled_feature_passes_create_through ... ok
+test share::tests::left_touchpad_click_becomes_create_only_when_enabled ... ok
+test share::tests::long_press_takes_one_screenshot_and_no_bar ... ok
+test share::tests::open_bar_hides_input_and_navigates ... ok
+test share::tests::pause_press_is_held_briefly ... ok
+test share::tests::short_press_while_open_closes_the_bar ... ok
+test shortcuts::tests::explicit_shell_link_preserves_target_and_does_not_overwrite ... ok
+test shutdown::tests::a_stalled_worker_cannot_extend_the_shared_shutdown_deadline ... ok
+test sounds::tests::defaults_are_short_and_quiet ... ok
+test sounds::tests::mixing_fills_silence_and_adds_to_game_audio ... ok
+test sounds::tests::normalizing_reaches_the_chosen_level ... ok
+test sounds::tests::too_many_voices_fade_the_oldest ... ok
+test sounds::tests::voices_layer_and_finish ... ok
+test sounds::tests::wav_header_matches_data ... ok
+test startup::tests::startup_quotes_paths_and_starts_background_bridge ... ok
+test theme_controls::scrollbar_tests::dragging_maps_track_ends_and_large_ranges_without_overscroll ... ok
+test replay::loopback_tests::process_loopback_starts_and_reads ... ok
+test updates::tests::compares_stable_release_tags_numerically ... ok
+test viiper::tests::dll_loads ... ignored, 需配套 libVIIPER.dll；由 corda doctor 检测
+test viiper::tests::server_and_bus_can_start ... ignored, 会启动真实 UDE 服务；仅显式进行硬件验收时运行
+test theme_dialog::tests::parentless_startup_dialog_and_dpi_changes_use_scaled_fonts_and_buttons ... ok
+test audio_thread::tests::feedback_tests_use_distinct_bluetooth_paths_and_stop ... ok
+test audio_thread::tests::paired_sweep_preserves_microphone_and_automatic_headphone_route ... ok
+
+test result: ok. 240 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 2.30s
+
+VIIPER source and DLL match build-info.json: 4ed67ddf8a09d7c26cd8d8cda3161622130eacb76b672e5edff2eaa4b1a421e4
+src\language_pack.rs:50:9: warning: field `name` is never read
+warning: `corda` (build script) generated 1 warning
+src\gui.rs:230:19: warning: unnecessary `unsafe` block: unnecessary `unsafe` block
+src\gui.rs:734:18: warning: unnecessary `unsafe` block: unnecessary `unsafe` block
+src\audio.rs:12:11: warning: constant `USB_CHANNELS` is never used
+src\audio.rs:24:11: warning: constant `BLOCK_BYTES` is never used
+src\audio.rs:219:8: warning: function `build_haptics_report` is never used
+src\audio.rs:243:12: warning: struct `AudioBlock` is never constructed
+src\audio.rs:261:12: warning: method `to_payload` is never used
+src\audio.rs:273:8: warning: function `resample_linear` is never used
+src\audio.rs:301:8: warning: function `extract_haptics` is never used
+src\audio.rs:348:8: warning: function `downmix_4_to_2` is never used
+src\audio.rs:379:8: warning: method `reset` is never used
+src\audio.rs:383:12: warning: struct `NullEncoder` is never constructed
+src\audio.rs:394:12: warning: struct `NullDecoder` is never constructed
+src\console_ui.rs:427:5: warning: variant `Power` is never constructed
+src\console_ui.rs:646:7: warning: constant `VOLUMES` is never used
+src\console_ui.rs:3146:8: warning: function `hwnd` is never used
+src\hid.rs:181:9: warning: field `version_number` is never read
+src\hid.rs:356:12: warning: methods `read` and `dualsense_firmware` are never used
+src\hidhide.rs:564:12: warning: method `current_blacklist` is never used
+D:\a\Corda\Corda\target\release\build\corda/ef96cce34970b138\out/languages.rs:162:1: warning: multiple variants are never constructed
+src\i18n.rs:343:8: warning: function `import` is never used
+src\microphone.rs:32:12: warning: method `decode` is never used
+src\monitor.rs:451:12: warning: associated function `new` is never used
+src\monitor_recording.rs:117:9: warning: field `rows` is never read
+src\opus.rs:47:5: warning: field `decoder_ctl` is never read
+src\opus.rs:139:12: warning: associated function `new` is never used
+src\output.rs:108:12: warning: method `is_off` is never used
+src\output.rs:234:12: warning: methods `allows_led_color`, `has_trigger_effect`, and `rumble` are never used
+src\output.rs:47:15: warning: constant `ENABLE_RUMBLE_EMULATION` is never used
+src\output.rs:48:15: warning: constant `USE_RUMBLE_NOT_HAPTICS` is never used
+src\output.rs:49:15: warning: constant `ALLOW_RIGHT_TRIGGER_FFB` is never used
+src\output.rs:50:15: warning: constant `ALLOW_LEFT_TRIGGER_FFB` is never used
+src\output.rs:52:15: warning: constant `ALLOW_SPEAKER_VOLUME` is never used
+src\output.rs:53:15: warning: constant `ALLOW_MIC_VOLUME` is never used
+src\output.rs:54:15: warning: constant `ALLOW_AUDIO_CONTROL` is never used
+src\output.rs:59:15: warning: constant `ALLOW_MUTE_LIGHT` is never used
+src\output.rs:60:15: warning: constant `ALLOW_AUDIO_MUTE` is never used
+src\output.rs:61:15: warning: constant `ALLOW_LED_COLOR` is never used
+src\output.rs:62:15: warning: constant `RESET_LIGHTS` is never used
+src\output.rs:63:15: warning: constant `ALLOW_PLAYER_INDICATORS` is never used
+src\output.rs:64:15: warning: constant `ALLOW_HAPTIC_LPF` is never used
+src\output.rs:65:15: warning: constant `ALLOW_MOTOR_POWER_LEVEL` is never used
+src\output.rs:66:15: warning: constant `ALLOW_AUDIO_CONTROL2` is never used
+src\output.rs:71:15: warning: constant `ALLOW_BRIGHTNESS_CHANGE` is never used
+src\output.rs:72:15: warning: constant `ALLOW_COLOR_FADE_ANIM` is never used
+src\output.rs:73:15: warning: constant `ENABLE_IMPROVED_RUMBLE_EMU` is never used
+src\output.rs:78:15: warning: constant `OFF` is never used
+src\output.rs:79:15: warning: constant `RESISTANCE` is never used
+src\output.rs:80:15: warning: constant `TRIGGER` is never used
+src\output.rs:81:15: warning: constant `AUTOMATIC` is never used
+src\output.rs:82:15: warning: constant `MULTIPLE_POSITION_FEEDBACK` is never used
+src\output.rs:83:15: warning: constant `MULTIPLE_POSITION_VIBRATION` is never used
+src\replay_store.rs:211:9: warning: field `params` is never read
+src\replay_store.rs:417:12: warning: method `reset` is never used
+src\report.rs:32:12: warning: method `label` is never used
+src\report.rs:440:8: warning: function `build_bluetooth_output` is never used
+src\report.rs:126:15: warning: constant `SQUARE` is never used
+src\report.rs:129:15: warning: constant `TRIANGLE` is never used
+src\report.rs:136:15: warning: constant `L1` is never used
+src\report.rs:137:15: warning: constant `R1` is never used
+src\report.rs:138:15: warning: constant `L2_CLICK` is never used
+src\report.rs:139:15: warning: constant `R2_CLICK` is never used
+src\report.rs:142:15: warning: constant `L3` is never used
+src\report.rs:143:15: warning: constant `R3` is never used
+src\sounds.rs:160:8: warning: function `wav` is never used
+src\viiper.rs:298:12: warning: method `create_dualsense` is never used
+src\viiper.rs:401:12: warning: method `clear_output_callback` is never used
+src\console_ui.rs:3037:17: warning: `DwmSetWindowAttribute` redeclared with a different signature: this signature doesn't match the previous declaration
+warning: `corda` (bin "corda") generated 68 warnings
+    Finished `release` profile [optimized] target(s) in 0.08s
+Microsoft.PowerShell.Commands.Internal.Format.FormatStartData
+Microsoft.PowerShell.Commands.Internal.Format.GroupStartData
+Microsoft.PowerShell.Commands.Internal.Format.FormatEntryData
+Microsoft.PowerShell.Commands.Internal.Format.FormatEntryData
+Microsoft.PowerShell.Commands.Internal.Format.GroupEndData
+Microsoft.PowerShell.Commands.Internal.Format.FormatEndData
+PACKAGE_DIRECTORY=D:\a\Corda\Corda\target\dist\Corda-0.4.3-windows-x64-20261204-152348
+result success
