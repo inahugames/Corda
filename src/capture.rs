@@ -74,15 +74,33 @@ pub fn write_png(frame: &Frame, path: &Path) -> Result<(), String> {
 pub struct Activity {
     buttons: Option<[u8; 3]>,
     checked: Option<std::time::Instant>,
+    /// Ignore the controller until then (the capture bar was just in use).
+    quiet_until: Option<std::time::Instant>,
 }
 
 impl Activity {
     /// `usb` is the controller's USB input report as the game would get it.
-    pub fn used(&mut self, usb: &[u8; 64], now: std::time::Instant) -> bool {
-        let buttons = [usb[8], usb[9], usb[10]];
+    /// Create, PS, Mute and the touchpad click don't count: they open
+    /// Corda's or the system's own menus, often with another window focused.
+    /// Neither does anything while the capture bar is open (or just closed),
+    /// since it doesn't take focus from whatever window is in front.
+    pub fn used(&mut self, usb: &[u8; 64], now: std::time::Instant, bar_open: bool) -> bool {
+        use crate::report::buttons;
+        let buttons = [
+            usb[8],
+            usb[9] & !buttons::CREATE,
+            usb[10] & !(buttons::PS | buttons::TOUCHPAD | buttons::MUTE),
+        ];
         // The first report only sets the baseline (held buttons aren't use).
         let changed = self.buttons.is_some_and(|b| b != buttons);
         self.buttons = Some(buttons);
+        if bar_open {
+            self.quiet_until = Some(now + std::time::Duration::from_secs(1));
+            return false;
+        }
+        if self.quiet_until.is_some_and(|t| now < t) {
+            return false;
+        }
         let stick = usb[1..5].iter().any(|v| v.abs_diff(128) > 48);
         let trigger = usb[5] > 40 || usb[6] > 40;
         if !(changed || stick || trigger) {
@@ -511,13 +529,23 @@ mod tests {
         let mut usb = [0u8; 64];
         usb[1..5].fill(128);
         usb[8] = 8;
-        assert!(!a.used(&usb, t)); // baseline
-        assert!(!a.used(&usb, t + std::time::Duration::from_millis(300)));
+        let ms = std::time::Duration::from_millis;
+        assert!(!a.used(&usb, t, false)); // baseline
+        assert!(!a.used(&usb, t + ms(300), false));
         usb[9] = 0x20; // Options pressed
-        assert!(a.used(&usb, t + std::time::Duration::from_millis(310)));
+        assert!(a.used(&usb, t + ms(310), false));
         usb[1] = 255;
-        assert!(!a.used(&usb, t + std::time::Duration::from_millis(400)));
-        assert!(a.used(&usb, t + std::time::Duration::from_millis(600)));
+        assert!(!a.used(&usb, t + ms(400), false)); // throttled
+        assert!(a.used(&usb, t + ms(600), false));
+        usb[1] = 128;
+        usb[9] = 0x20 | 0x10; // Create: opens the bar, not game input
+        assert!(!a.used(&usb, t + ms(1000), false));
+        usb[8] = 0x28; // ✕ while the bar is open
+        assert!(!a.used(&usb, t + ms(1500), true));
+        usb[8] = 0x08; // released just after it closed
+        assert!(!a.used(&usb, t + ms(1600), false));
+        usb[8] = 0x28; // playing again a while later
+        assert!(a.used(&usb, t + ms(2700), false));
     }
 
     #[test]
