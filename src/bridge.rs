@@ -1025,7 +1025,11 @@ fn run_session(
                 }
                 if let Some(mut usb) = report.usb_payload() {
                     // Whatever is focused while the controller is used is the game.
-                    if activity.used(&usb, Instant::now()) {
+                    if activity.used(
+                        &usb,
+                        Instant::now(),
+                        crate::share::HUB.bar_open.load(Ordering::Acquire),
+                    ) {
                         crate::capture::controller_used();
                     }
                     guide.apply(&mut usb, attached_at.elapsed());
