@@ -427,7 +427,15 @@ pub struct Converter {
     float: bool,
     position: f64,
     last: [f32; 2],
+    /// Peak level the limiter is following.
+    envelope: f32,
 }
+
+/// Highest level the limiter lets through (about -0.5 dBFS).
+const LIMIT: f32 = 0.944;
+/// How fast the limiter lets go after a peak: about a quarter second.
+const RELEASE: f32 = 0.99992;
+
 impl Converter {
     pub fn new(rate: u32, channels: usize, float: bool) -> Self {
         Self {
@@ -436,7 +444,23 @@ impl Converter {
             float,
             position: 0.,
             last: [0.; 2],
+            envelope: 0.,
         }
+    }
+
+    /// Turns loud passages down smoothly instead of clipping them. Windows
+    /// mixes in floating point, so the PC's sound can go past full scale
+    /// (several loud sounds at once); cut off flat, that sounds harsh and
+    /// distorted.
+    fn limit(&mut self, frame: [f32; 2]) -> [f32; 2] {
+        let peak = frame[0].abs().max(frame[1].abs());
+        self.envelope = peak.max(self.envelope * RELEASE);
+        let gain = if self.envelope > LIMIT {
+            LIMIT / self.envelope
+        } else {
+            1.
+        };
+        [frame[0] * gain, frame[1] * gain]
     }
 
     fn frame(&self, data: &[u8], index: usize) -> [f32; 2] {
@@ -468,8 +492,9 @@ impl Converter {
                 self.frame(data, i as usize)
             };
             let b = self.frame(data, (i + 1.).max(0.) as usize);
-            for ch in 0..2 {
-                let v = (a[ch] + (b[ch] - a[ch]) * t).clamp(-1., 1.);
+            let mixed = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            for v in self.limit(mixed) {
+                let v = v.clamp(-1., 1.);
                 out.extend_from_slice(&((v * 32767.) as i16).to_le_bytes());
             }
             self.position += step;
@@ -485,6 +510,44 @@ impl Converter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn float_stereo(samples: &[f32]) -> Vec<u8> {
+        samples
+            .iter()
+            .flat_map(|v| [*v, *v])
+            .flat_map(f32::to_le_bytes)
+            .collect()
+    }
+    fn levels(pcm: &[u8]) -> Vec<f32> {
+        pcm.chunks_exact(4)
+            .map(|f| i16::from_le_bytes([f[0], f[1]]) as f32 / 32767.)
+            .collect()
+    }
+
+    #[test]
+    fn loud_audio_is_limited_not_clipped() {
+        let mut c = Converter::new(48_000, 2, true);
+        // A sine at twice full scale: clipping would flatten it to ±1.
+        let loud: Vec<f32> = (0..4800).map(|i| 2. * (i as f32 * 0.05).sin()).collect();
+        let out = levels(&c.convert(&float_stereo(&loud)));
+        assert!(out.iter().all(|v| v.abs() <= LIMIT + 0.001));
+        // Once settled, the sine is only turned down, its shape kept (a
+        // clipped one would be flattened at the top).
+        let gain = LIMIT / 2.;
+        for (o, l) in out.iter().zip(&loud).skip(480) {
+            assert!((o - l * gain).abs() < 0.02, "{o} vs {}", l * gain);
+        }
+    }
+
+    #[test]
+    fn normal_audio_is_untouched() {
+        let mut c = Converter::new(48_000, 2, true);
+        let quiet: Vec<f32> = (0..4800).map(|i| 0.5 * (i as f32 * 0.05).sin()).collect();
+        let out = levels(&c.convert(&float_stereo(&quiet)));
+        for (o, q) in out.iter().zip(&quiet) {
+            assert!((o - q).abs() < 0.001);
+        }
+    }
 
     #[test]
     fn pictures_fit_with_their_shape_kept() {
