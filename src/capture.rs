@@ -129,7 +129,7 @@ mod platform {
             DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
         },
         Win32::{
-            Foundation::{CloseHandle, HMODULE, HWND, RECT},
+            Foundation::{CloseHandle, HMODULE, HWND},
             Graphics::{
                 Direct3D::D3D_DRIVER_TYPE_HARDWARE,
                 Direct3D11::{
@@ -139,10 +139,7 @@ mod platform {
                     D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
                 },
                 Dxgi::IDXGIDevice,
-                Gdi::{
-                    GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO,
-                    MONITOR_DEFAULTTOPRIMARY,
-                },
+                Gdi::{MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTOPRIMARY},
             },
             System::{
                 Com::CoTaskMemFree,
@@ -164,8 +161,8 @@ mod platform {
                     FOLDERID_Pictures, FOLDERID_Videos, SHGetKnownFolderPath, KNOWN_FOLDER_FLAG,
                 },
                 WindowsAndMessaging::{
-                    GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-                    IsWindow, IsWindowVisible,
+                    GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IsWindow,
+                    IsWindowVisible,
                 },
             },
         },
@@ -244,56 +241,14 @@ mod platform {
         }
     }
 
-    static FULL_SCREEN: AtomicIsize = AtomicIsize::new(0);
-
-    /// Does the window cover its whole monitor (full screen or borderless)?
-    fn fills_monitor(window: isize) -> bool {
-        unsafe {
-            let hwnd = HWND(window as _);
-            let mut rect = RECT::default();
-            if GetWindowRect(hwnd, &mut rect).is_err() {
-                return false;
-            }
-            let mut info = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            if !GetMonitorInfoW(monitor_of(window), &mut info).as_bool() {
-                return false;
-            }
-            let m = info.rcMonitor;
-            rect.left <= m.left
-                && rect.top <= m.top
-                && rect.right >= m.right
-                && rect.bottom >= m.bottom
-        }
-    }
-
-    fn alive(window: isize) -> bool {
-        window != 0 && unsafe { IsWindow(Some(HWND(window as _))).as_bool() }
-    }
-
-    /// The game: the window last focused while using the controller; without
-    /// a controller, the last focused window that filled its monitor (games
-    /// do, Discord and browsers usually don't); else the focused window if it
-    /// could be one. 0 when there is none.
+    /// The game: the window last focused while using the controller, else the
+    /// focused window if it could be one. 0 when there is none.
     pub fn game() -> isize {
-        let focused = foreground();
-        if focused != FULL_SCREEN.load(Ordering::Relaxed)
-            && is_candidate(focused)
-            && fills_monitor(focused)
-        {
-            FULL_SCREEN.store(focused, Ordering::Relaxed);
-        }
         let game = GAME.load(Ordering::Relaxed);
-        if alive(game) {
+        if game != 0 && unsafe { IsWindow(Some(HWND(game as _))).as_bool() } {
             return game;
         }
-        let full = FULL_SCREEN.load(Ordering::Relaxed);
-        if alive(full) {
-            return full;
-        }
-        let window = focused;
+        let window = foreground();
         if is_candidate(window) {
             window
         } else {

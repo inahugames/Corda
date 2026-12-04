@@ -710,6 +710,15 @@ fn run_session(
     }
     crate::share::configure(cfg.share_settings());
     crate::replay::configure(cfg.replay_settings());
+    // Record recent gameplay only while the controller is bridged.
+    struct ReplayActive;
+    impl Drop for ReplayActive {
+        fn drop(&mut self) {
+            crate::replay::set_active(false);
+        }
+    }
+    crate::replay::set_active(true);
+    let _replay_active = ReplayActive;
     let mut share_filter = crate::share::ShareFilter::default();
     let mut guide = InitialGuide {
         ready: false,

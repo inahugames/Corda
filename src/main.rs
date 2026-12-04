@@ -237,9 +237,6 @@ fn cli() -> Result<(), String> {
     capture::set_whole_monitor(cfg.share_whole_screen);
     share_overlay::start();
     replay::start(cfg.replay_settings());
-    // Recent gameplay runs whenever Corda does, with or without a DualSense
-    // (the keyboard shortcut opens the capture bar too).
-    replay::set_active(true);
     if command == "gui" || command == "tray" {
         return gui::run(cfg, path, recovery.err(), command == "tray");
     }
