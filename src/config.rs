@@ -152,6 +152,11 @@ pub struct Config {
     pub mute_light_low_battery: bool,
     /// Level of the controller notification sounds, 0..=100.
     pub controller_sound_volume: u8,
+    /// Stick dead zones in percent of travel (0 = off).
+    pub deadzone_left_inner: u8,
+    pub deadzone_left_outer: u8,
+    pub deadzone_right_inner: u8,
+    pub deadzone_right_outer: u8,
     /// Custom sound files; empty uses the built-in sound.
     pub sound_bridge_started: String,
     pub sound_low_battery: String,
@@ -218,6 +223,10 @@ impl Default for Config {
             controller_sounds: true,
             mute_light_low_battery: true,
             controller_sound_volume: 80,
+            deadzone_left_inner: 0,
+            deadzone_left_outer: 0,
+            deadzone_right_inner: 0,
+            deadzone_right_outer: 0,
             sound_bridge_started: String::new(),
             sound_low_battery: String::new(),
             sound_open_bar: String::new(),
@@ -286,6 +295,20 @@ impl Config {
             folder: self.share_folder.clone(),
             pause_game: self.share_pause_game,
         }
+    }
+
+    pub fn deadzones(&self) -> [crate::deadzone::Zone; 2] {
+        use crate::deadzone::Zone;
+        [
+            Zone {
+                inner: self.deadzone_left_inner,
+                outer: self.deadzone_left_outer,
+            },
+            Zone {
+                inner: self.deadzone_right_inner,
+                outer: self.deadzone_right_outer,
+            },
+        ]
     }
 
     pub fn sound_settings(&self) -> crate::sounds::Settings {
@@ -522,6 +545,10 @@ impl Config {
                 "controller_sounds" => boolean!(controller_sounds),
                 "mute_light_low_battery" => boolean!(mute_light_low_battery),
                 "controller_sound_volume" => number!(controller_sound_volume),
+                "deadzone_left_inner" => number!(deadzone_left_inner),
+                "deadzone_left_outer" => number!(deadzone_left_outer),
+                "deadzone_right_inner" => number!(deadzone_right_inner),
+                "deadzone_right_outer" => number!(deadzone_right_outer),
                 "sound_bridge_started" => cfg.sound_bridge_started = value.to_owned(),
                 "sound_low_battery" => cfg.sound_low_battery = value.to_owned(),
                 "sound_open_bar" => cfg.sound_open_bar = value.to_owned(),
@@ -618,6 +645,10 @@ impl Config {
             controller_sounds,
             mute_light_low_battery,
             controller_sound_volume,
+            deadzone_left_inner,
+            deadzone_left_outer,
+            deadzone_right_inner,
+            deadzone_right_outer,
             sound_bridge_started,
             sound_low_battery,
             sound_open_bar,

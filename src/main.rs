@@ -25,6 +25,7 @@ mod command_recording;
 mod commands;
 mod config;
 mod console_ui;
+mod deadzone;
 mod dependencies;
 mod dependency_paths;
 mod gdi_buffer;
@@ -234,6 +235,8 @@ fn cli() -> Result<(), String> {
     let cfg = config::Config::load(&path)?;
     sounds::configure(cfg.sound_settings());
     mic_mute::configure(cfg.mute_light_low_battery, cfg.battery_threshold);
+    let [left, right] = cfg.deadzones();
+    deadzone::configure(left, right);
     capture::set_whole_monitor(cfg.share_whole_screen);
     share_overlay::start();
     replay::start(cfg.replay_settings());

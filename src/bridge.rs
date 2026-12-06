@@ -1024,6 +1024,9 @@ fn run_session(
                         .store(s.connection & 1 != 0, Ordering::Relaxed);
                 }
                 if let Some(mut usb) = report.usb_payload() {
+                    // Dead zones first: everything after sees what the game sees
+                    // (stick drift inside the dead zone isn't "playing").
+                    crate::deadzone::apply(&mut usb);
                     // Whatever is focused while the controller is used is the game.
                     if activity.used(
                         &usb,
