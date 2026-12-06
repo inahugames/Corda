@@ -65,6 +65,7 @@ mod theme_controls;
 mod theme_dialog;
 mod updates;
 mod viiper;
+mod wired;
 
 use std::{
     sync::{atomic::Ordering, Arc, RwLock},
@@ -237,6 +238,7 @@ fn cli() -> Result<(), String> {
     mic_mute::configure(cfg.mute_light_low_battery, cfg.battery_threshold);
     let [left, right] = cfg.deadzones();
     deadzone::configure(left, right);
+    autobridge::set_wired(cfg.wired_enabled);
     capture::set_whole_monitor(cfg.share_whole_screen);
     share_overlay::start();
     replay::start(cfg.replay_settings());

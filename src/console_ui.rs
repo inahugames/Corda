@@ -582,6 +582,8 @@ enum Id {
     Route,
     Volume,
     NoticeVolume,
+    Wired,
+    WiredBuffer,
     LeftInner,
     LeftOuter,
     RightInner,
@@ -647,6 +649,7 @@ fn choice(id: Id, title: &'static str, detail: &str, options: Vec<String>, index
 }
 
 const GAINS: [u8; 11] = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const WIRED_BUFFERS: [u8; 4] = [5, 10, 20, 40];
 const VOLUMES: [u8; 11] = [0, 26, 51, 77, 102, 128, 153, 179, 204, 230, 255];
 const MIC_GAINS: [u8; 11] = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
 const BATTERY: [u8; 8] = [0, 10, 15, 20, 25, 30, 40, 50];
@@ -713,6 +716,19 @@ fn controller_rows(section: usize, c: &Config) -> Vec<Row> {
                 "Run at higher priority",
                 "Steadier haptics when the PC is busy",
                 c.multimedia_priority,
+            ),
+            toggle(
+                Id::Wired,
+                "Wired controllers too",
+                "Captures and dead zones over USB; haptics pass through Corda",
+                c.wired_enabled,
+            ),
+            choice(
+                Id::WiredBuffer,
+                "Wired haptics buffer",
+                "Lower is quicker; raise it if haptics stutter",
+                WIRED_BUFFERS.iter().map(|ms| format!("{ms} ms")).collect(),
+                nearest(&WIRED_BUFFERS, c.wired_audio_buffer_ms),
             ),
         ],
         1 => vec![
@@ -1125,6 +1141,13 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
         Id::Hide => n.hide_device = !n.hide_device,
         Id::EdgeAsDs => n.edge_as_ds = !n.edge_as_ds,
         Id::Priority => n.multimedia_priority = !n.multimedia_priority,
+        Id::Wired => n.wired_enabled = !n.wired_enabled,
+        Id::WiredBuffer => {
+            n.wired_audio_buffer_ms = WIRED_BUFFERS[clamp(
+                WIRED_BUFFERS.len(),
+                nearest(&WIRED_BUFFERS, n.wired_audio_buffer_ms),
+            )]
+        }
         Id::Haptics => n.haptics_enabled = !n.haptics_enabled,
         Id::HapticStrength => {
             n.haptics_gain = GAINS[clamp(GAINS.len(), nearest(&GAINS, n.haptics_gain))]

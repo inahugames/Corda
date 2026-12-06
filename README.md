@@ -29,6 +29,7 @@ Corda is free and open source (GPL-3.0-or-later). It is a fork of [OpenDS](https
 - **Recent gameplay.** The last 1 to 60 minutes are kept, so you can save what just happened as a clip of 15 seconds up to an hour.
 - **Recording.** Start and stop a recording of up to an hour from the bar.
 - **Console-style interface.** Home, Controller & audio, Captures and Settings, navigable with the controller, keyboard or mouse. Full screen with F11.
+- **Wired controllers too (optional).** Turn on **Wired controllers too** under Controller & audio › Connection to use the capture bar and dead zones with a DualSense on a USB cable. Corda then passes the game's haptics and speaker sound through to the controller, which adds a few milliseconds (set with **Wired haptics buffer**). The microphone isn't passed through over USB yet.
 - **Stick dead zones.** Separate inner (drift) and outer (full tilt early) dead zones for each stick, under Controller & audio › Sticks, with a live preview. They apply to everything the game receives.
 - **Mute button that works.** The mic starts muted with the mute light on; press Mute to go live, like on a PS5 (with the experimental Microphone setting on). The light can also pulse when the battery is low.
 - **Starts when you do.** Optionally start the bridge as soon as a Bluetooth DualSense connects, and run in the tray when Windows starts.

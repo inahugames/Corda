@@ -17,6 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod wired;
+
 const STABLE_CONNECTION: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -551,11 +553,30 @@ fn run(cfg: Config, state: &Arc<BridgeState>, limit: Option<Duration>) -> Result
     while !expired(started, limit, state) {
         // 上一次恢复失败时绝不覆盖原日志继续隐藏。
         hidhide::recover_if_needed()?;
-        let physical = HidDevice::enum_paths()
+        let paths: Vec<String> = HidDevice::enum_paths()
             .into_iter()
             .filter(|p| cfg.device_path.is_empty() || p.eq_ignore_ascii_case(&cfg.device_path))
-            .filter_map(|p| HidDevice::open(&p))
-            .find(|d| d.is_dualsense_bluetooth());
+            .collect();
+        // Bluetooth first; a wired controller only with the option on, and
+        // never Corda's own virtual one.
+        let physical = paths
+            .iter()
+            .filter_map(|p| HidDevice::open(p))
+            .find(|d| d.is_dualsense_bluetooth())
+            .or_else(|| {
+                cfg.wired_enabled
+                    .then(|| {
+                        paths
+                            .iter()
+                            .filter(|p| {
+                                crate::wired::is_usb_dualsense_path(p)
+                                    && !crate::wired::is_virtual(p)
+                            })
+                            .filter_map(|p| HidDevice::open(p))
+                            .find(|d| d.is_dualsense_usb())
+                    })
+                    .flatten()
+            });
         let Some(physical) = physical else {
             if !cfg.reconnect {
                 return Err(
@@ -577,14 +598,26 @@ fn run(cfg: Config, state: &Arc<BridgeState>, limit: Option<Duration>) -> Result
         }
         waiting = false;
         let mut progress = SessionProgress::default();
-        let result = run_session(
-            &cfg,
-            Arc::new(physical),
-            state,
-            started,
-            limit,
-            &mut progress,
-        );
+        let wired = physical.is_dualsense_usb();
+        let result = if wired {
+            wired::run_session(
+                &cfg,
+                Arc::new(physical),
+                state,
+                started,
+                limit,
+                &mut progress,
+            )
+        } else {
+            run_session(
+                &cfg,
+                Arc::new(physical),
+                state,
+                started,
+                limit,
+                &mut progress,
+            )
+        };
         state.connected.store(false, Ordering::Release);
         state.monitor.connection(false);
         state.monitor.battery.disconnect();

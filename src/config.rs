@@ -153,6 +153,10 @@ pub struct Config {
     /// Level of the controller notification sounds, 0..=100.
     pub controller_sound_volume: u8,
     /// Stick dead zones in percent of travel (0 = off).
+    /// Take over wired (USB) DualSenses too.
+    pub wired_enabled: bool,
+    /// Audio collected before haptics/speaker play on a wired controller.
+    pub wired_audio_buffer_ms: u8,
     pub deadzone_left_inner: u8,
     pub deadzone_left_outer: u8,
     pub deadzone_right_inner: u8,
@@ -223,6 +227,8 @@ impl Default for Config {
             controller_sounds: true,
             mute_light_low_battery: true,
             controller_sound_volume: 80,
+            wired_enabled: false,
+            wired_audio_buffer_ms: 10,
             deadzone_left_inner: 0,
             deadzone_left_outer: 0,
             deadzone_right_inner: 0,
@@ -545,6 +551,8 @@ impl Config {
                 "controller_sounds" => boolean!(controller_sounds),
                 "mute_light_low_battery" => boolean!(mute_light_low_battery),
                 "controller_sound_volume" => number!(controller_sound_volume),
+                "wired_enabled" => boolean!(wired_enabled),
+                "wired_audio_buffer_ms" => number!(wired_audio_buffer_ms),
                 "deadzone_left_inner" => number!(deadzone_left_inner),
                 "deadzone_left_outer" => number!(deadzone_left_outer),
                 "deadzone_right_inner" => number!(deadzone_right_inner),
@@ -645,6 +653,8 @@ impl Config {
             controller_sounds,
             mute_light_low_battery,
             controller_sound_volume,
+            wired_enabled,
+            wired_audio_buffer_ms,
             deadzone_left_inner,
             deadzone_left_outer,
             deadzone_right_inner,

@@ -471,6 +471,11 @@ impl HidDevice {
         }
     }
 
+    /// A wired DualSense or Edge (64-byte USB reports).
+    pub fn is_dualsense_usb(&self) -> bool {
+        self.is_sony() && matches!(self.product_id, 0x0CE6 | 0x0DF2) && self.input_len == 64
+    }
+
     pub fn is_dualsense_bluetooth(&self) -> bool {
         self.is_sony() && matches!(self.product_id, 0x0CE6 | 0x0DF2) && self.input_len == 78
     }
