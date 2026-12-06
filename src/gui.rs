@@ -2066,6 +2066,9 @@ impl App {
         // Capture settings apply right away, even while bridging.
         crate::sounds::configure(c.sound_settings());
         crate::mic_mute::configure(c.mute_light_low_battery, c.battery_threshold);
+        let [left, right] = c.deadzones();
+        crate::deadzone::configure(left, right);
+        crate::autobridge::set_wired(c.wired_enabled);
         crate::capture::set_whole_monitor(c.share_whole_screen);
         crate::share::configure(c.share_settings());
         crate::replay::configure(c.replay_settings());
@@ -2523,6 +2526,9 @@ impl App {
         crate::replay::configure(c.replay_settings());
         crate::sounds::configure(c.sound_settings());
         crate::mic_mute::configure(c.mute_light_low_battery, c.battery_threshold);
+        let [left, right] = c.deadzones();
+        crate::deadzone::configure(left, right);
+        crate::autobridge::set_wired(c.wired_enabled);
         crate::capture::set_whole_monitor(c.share_whole_screen);
         self.sync_form(&c);
         self.refresh_save_button();

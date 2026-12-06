@@ -582,6 +582,12 @@ enum Id {
     Route,
     Volume,
     NoticeVolume,
+    Wired,
+    WiredBuffer,
+    LeftInner,
+    LeftOuter,
+    RightInner,
+    RightOuter,
     Mic,
     MicGain,
     ShareEnabled,
@@ -643,6 +649,7 @@ fn choice(id: Id, title: &'static str, detail: &str, options: Vec<String>, index
 }
 
 const GAINS: [u8; 11] = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const WIRED_BUFFERS: [u8; 4] = [5, 10, 20, 40];
 const VOLUMES: [u8; 11] = [0, 26, 51, 77, 102, 128, 153, 179, 204, 230, 255];
 const MIC_GAINS: [u8; 11] = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
 const BATTERY: [u8; 8] = [0, 10, 15, 20, 25, 30, 40, 50];
@@ -657,11 +664,12 @@ fn nearest<T: Copy + Into<i64>>(values: &[T], v: T) -> usize {
         .map_or(0, |(i, _)| i)
 }
 
-const CONTROLLER_SECTIONS: [&str; 4] = [
+const CONTROLLER_SECTIONS: [&str; 5] = [
     "Connection",
     "Haptics & triggers",
     "Speaker & headset",
     "Microphone",
+    "Sticks",
 ];
 const SETTINGS_SECTIONS: [&str; 6] = [
     "Startup & window",
@@ -708,6 +716,19 @@ fn controller_rows(section: usize, c: &Config) -> Vec<Row> {
                 "Run at higher priority",
                 "Steadier haptics when the PC is busy",
                 c.multimedia_priority,
+            ),
+            toggle(
+                Id::Wired,
+                "Wired controllers too",
+                "Captures and dead zones over USB; haptics pass through Corda",
+                c.wired_enabled,
+            ),
+            choice(
+                Id::WiredBuffer,
+                "Wired haptics buffer",
+                "Lower is quicker; raise it if haptics stutter",
+                WIRED_BUFFERS.iter().map(|ms| format!("{ms} ms")).collect(),
+                nearest(&WIRED_BUFFERS, c.wired_audio_buffer_ms),
             ),
         ],
         1 => vec![
@@ -765,6 +786,40 @@ fn controller_rows(section: usize, c: &Config) -> Vec<Row> {
                 value: Value::Slider(c.controller_sound_volume.min(100)),
             },
         ],
+        4 => {
+            let slider = |id, title, detail: &str, value: u8| Row {
+                id,
+                title,
+                detail: detail.into(),
+                value: Value::Slider(value.min(crate::deadzone::MAX)),
+            };
+            vec![
+                slider(
+                    Id::LeftInner,
+                    "Left stick dead zone",
+                    "Ignore small movements around the centre (stick drift)",
+                    c.deadzone_left_inner,
+                ),
+                slider(
+                    Id::LeftOuter,
+                    "Left stick outer dead zone",
+                    "Reach full tilt before the edge",
+                    c.deadzone_left_outer,
+                ),
+                slider(
+                    Id::RightInner,
+                    "Right stick dead zone",
+                    "Ignore small movements around the centre (stick drift)",
+                    c.deadzone_right_inner,
+                ),
+                slider(
+                    Id::RightOuter,
+                    "Right stick outer dead zone",
+                    "Reach full tilt before the edge",
+                    c.deadzone_right_outer,
+                ),
+            ]
+        }
         _ => vec![
             toggle(
                 Id::Mic,
@@ -1040,6 +1095,10 @@ fn percent(id: Id, c: &Config) -> Option<u8> {
     match id {
         Id::Volume => Some(((c.speaker_volume as u32 * 100 + 127) / 255) as u8),
         Id::NoticeVolume => Some(c.controller_sound_volume.min(100)),
+        Id::LeftInner => Some(c.deadzone_left_inner),
+        Id::LeftOuter => Some(c.deadzone_left_outer),
+        Id::RightInner => Some(c.deadzone_right_inner),
+        Id::RightOuter => Some(c.deadzone_right_outer),
         _ => None,
     }
 }
@@ -1049,6 +1108,10 @@ fn set_percent(id: Id, c: &Config, value: u8) -> Effect {
     match id {
         Id::Volume => n.speaker_volume = ((value.min(100) as u32 * 255 + 50) / 100) as u8,
         Id::NoticeVolume => n.controller_sound_volume = value.min(100),
+        Id::LeftInner => n.deadzone_left_inner = value.min(crate::deadzone::MAX),
+        Id::LeftOuter => n.deadzone_left_outer = value.min(crate::deadzone::MAX),
+        Id::RightInner => n.deadzone_right_inner = value.min(crate::deadzone::MAX),
+        Id::RightOuter => n.deadzone_right_outer = value.min(crate::deadzone::MAX),
         _ => return Effect::None,
     }
     if n == *c {
@@ -1078,6 +1141,13 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
         Id::Hide => n.hide_device = !n.hide_device,
         Id::EdgeAsDs => n.edge_as_ds = !n.edge_as_ds,
         Id::Priority => n.multimedia_priority = !n.multimedia_priority,
+        Id::Wired => n.wired_enabled = !n.wired_enabled,
+        Id::WiredBuffer => {
+            n.wired_audio_buffer_ms = WIRED_BUFFERS[clamp(
+                WIRED_BUFFERS.len(),
+                nearest(&WIRED_BUFFERS, n.wired_audio_buffer_ms),
+            )]
+        }
         Id::Haptics => n.haptics_enabled = !n.haptics_enabled,
         Id::HapticStrength => {
             n.haptics_gain = GAINS[clamp(GAINS.len(), nearest(&GAINS, n.haptics_gain))]
@@ -1093,6 +1163,14 @@ fn change(id: Id, c: &Config, login: bool, step: i32) -> Effect {
             }
             let current = percent(id, c).unwrap_or(0) as i32;
             return set_percent(id, c, (current + step * 5).clamp(0, 100) as u8);
+        }
+        Id::LeftInner | Id::LeftOuter | Id::RightInner | Id::RightOuter => {
+            if step == 0 {
+                return Effect::None;
+            }
+            let current = percent(id, c).unwrap_or(0) as i32;
+            let max = crate::deadzone::MAX as i32;
+            return set_percent(id, c, (current + step).clamp(0, max) as u8);
         }
         Id::Mic => n.microphone_enabled = !n.microphone_enabled,
         Id::MicGain => {
@@ -1491,6 +1569,43 @@ impl Ui {
                     out.push(Command::Start);
                 }
             }
+        }
+    }
+
+    /// Both sticks live: the raw position (dot), what the game gets (ring),
+    /// and the dead zones as shaded circles.
+    unsafe fn stick_preview(&self, g: &mut Gfx, top: f32) {
+        let zones = crate::deadzone::zones();
+        let raw = crate::deadzone::raw();
+        let radius = 90.;
+        for (i, (name, cx)) in [("Left stick", 640.), ("Right stick", 984.)]
+            .into_iter()
+            .enumerate()
+        {
+            let cy = top + radius + 10.;
+            let zone = zones[i];
+            g.circle(cx, cy, radius, rgba(1., 1., 1., 0.05));
+            g.ring(cx, cy, radius, rgba(1., 1., 1., 0.25), 1.5);
+            if zone.outer > 0 {
+                let edge = radius * (1. - zone.outer as f32 / 100.);
+                g.ring(cx, cy, edge, hex(ACCENT, 0.5), 1.5);
+            }
+            if zone.inner > 0 {
+                g.circle(cx, cy, radius * zone.inner as f32 / 100., hex(ACCENT, 0.25));
+            }
+            let (x, y) = raw[i];
+            let (ox, oy) = crate::deadzone::shape(x, y, zone);
+            let at = |v: u8| (v as f32 - 128.) / 127. * radius;
+            g.circle(cx + at(x), cy + at(y), 6., hex(0xffffff, 0.9));
+            g.ring(cx + at(ox), cy + at(oy), 11., hex(ACCENT, 1.), 2.5);
+            g.text(
+                name,
+                rect(cx - 120., cy + radius + 12., cx + 120., cy + radius + 36.),
+                15.,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                Align::Center,
+                hex(FAINT, 1.),
+            );
         }
     }
 
@@ -2429,6 +2544,7 @@ impl Ui {
             (78., 88.)
         };
         let note = match (self.screen, self.section) {
+            (Screen::Controller, 4) => "Applied to everything the game receives, right away. Move the sticks to see it: the dot is the stick, the ring is what the game gets.",
             (Screen::Controller, _) => "Changes here apply the next time the bridge starts. Port, buffers and device hiding lists are under Advanced.",
             (Screen::Settings, 2) => "Custom sounds can be WAV, MP3 or most other audio files; keep them short.",
             (Screen::Settings, 3) => "The language list and language packs are in Advanced › General settings.",
@@ -2436,8 +2552,10 @@ impl Ui {
         };
         // Rows scroll inside this band, between the title and the hints.
         let (top, bottom) = (LIST_TOP, LIST_BOTTOM);
-        let content =
-            rows.len() as f32 * step - (step - height) + if note.is_empty() { 0. } else { 66. };
+        let preview = self.screen == Screen::Controller && self.section == 4;
+        let content = rows.len() as f32 * step - (step - height)
+            + if note.is_empty() { 0. } else { 66. }
+            + if preview { 230. } else { 0. };
         let max = (content - (bottom - top)).max(0.);
         let page = Some((self.screen, self.section));
         if self.scroll_page.get() != page {
@@ -2481,6 +2599,9 @@ impl Ui {
                 14.,
                 hex(FAINT, 1.),
             );
+        }
+        if preview {
+            self.stick_preview(g, y + 80.);
         }
         g.t().PopAxisAlignedClip();
         // Only the visible part of a row can be clicked.

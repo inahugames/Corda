@@ -1274,14 +1274,16 @@ unsafe fn loopback_without_corda() -> Result<IAudioClient, String> {
 /// ("what you hear") where Windows can't leave a process out.
 unsafe fn record_audio() -> Result<(), String> {
     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    // Process loopback has no mix format of its own: ask for 48 kHz stereo.
+    // Process loopback has no mix format of its own: ask for 48 kHz stereo
+    // in floating point, which keeps sound past full scale for the limiter
+    // (16-bit would have Windows cut it off flat).
     let own_format = WAVEFORMATEX {
-        wFormatTag: 1,
+        wFormatTag: 3, // WAVE_FORMAT_IEEE_FLOAT
         nChannels: 2,
         nSamplesPerSec: 48_000,
-        nAvgBytesPerSec: 48_000 * 4,
-        nBlockAlign: 4,
-        wBitsPerSample: 16,
+        nAvgBytesPerSec: 48_000 * 8,
+        nBlockAlign: 8,
+        wBitsPerSample: 32,
         cbSize: 0,
     };
     // A crash inside Windows' process loopback would take Corda down with it.

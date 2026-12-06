@@ -16,15 +16,23 @@ pub fn is_bluetooth_dualsense(path: &str) -> bool {
         && (p.contains("pid&0ce6") || p.contains("pid&0df2"))
 }
 
+static WIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a wired DualSense counts too (the "Wired controllers too" option).
+pub fn set_wired(on: bool) {
+    WIRED.store(on, Ordering::Release);
+}
+
 /// Starts the background check once (every two seconds).
 pub fn start() {
     START.call_once(|| {
         let _ = std::thread::Builder::new()
             .name("controller-watch".into())
             .spawn(|| loop {
-                let present = crate::hid::HidDevice::enum_paths()
-                    .iter()
-                    .any(|p| is_bluetooth_dualsense(p));
+                let paths = crate::hid::HidDevice::enum_paths();
+                let present = paths.iter().any(|p| is_bluetooth_dualsense(p))
+                    || (WIRED.load(Ordering::Acquire)
+                        && crate::wired::real_usb_dualsense_present(&paths));
                 PRESENT.store(present, Ordering::Release);
                 std::thread::sleep(Duration::from_secs(2));
             });

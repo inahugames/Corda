@@ -154,6 +154,9 @@ impl InputReport {
     pub fn battery_byte(&self) -> Option<u8> {
         if self.is_full_bluetooth() && !self.has_audio_payload() {
             self.data.get(54).copied()
+        } else if self.mode == Mode::Usb && self.report_id == 0x01 {
+            // Same field, one byte earlier: USB reports have no Bluetooth header.
+            self.data.get(53).copied()
         } else {
             None
         }
@@ -549,10 +552,13 @@ mod tests {
         data[0] = 1;
         data[1] = 1;
         assert!(InputReport::new(data).unwrap().battery_byte().is_none());
-        assert!(InputReport::new(neutral_usb_report().to_vec())
-            .unwrap()
-            .battery_byte()
-            .is_none());
+        // Wired: the same field, one byte earlier.
+        let mut usb = neutral_usb_report();
+        usb[53] = 0x28;
+        assert_eq!(
+            InputReport::new(usb.to_vec()).unwrap().battery_byte(),
+            Some(0x28)
+        );
     }
 
     #[test]
